@@ -40,6 +40,7 @@ supersedes an earlier one.
 | [0031](0031-semantic-analysis-architecture.md) | Semantic analysis architecture | Accepted |
 | [0032](0032-expected-types-and-literals.md) | Expected types and literal typing | Accepted |
 | [0033](0033-constant-evaluation.md) | Constant evaluation | Accepted |
+| [0034](0034-semantic-error-propagation.md) | Semantic error propagation | Accepted |
 
 ## Template
 
