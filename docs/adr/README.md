@@ -38,6 +38,7 @@ supersedes an earlier one.
 | [0029](0029-parser-error-recovery.md) | Parser error recovery | Accepted |
 | [0030](0030-parser-resource-limits.md) | Parser resource limits | Accepted |
 | [0031](0031-semantic-analysis-architecture.md) | Semantic analysis architecture | Accepted |
+| [0032](0032-expected-types-and-literals.md) | Expected types and literal typing | Accepted |
 
 ## Template
 
