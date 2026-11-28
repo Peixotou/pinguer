@@ -41,6 +41,7 @@ supersedes an earlier one.
 | [0032](0032-expected-types-and-literals.md) | Expected types and literal typing | Accepted |
 | [0033](0033-constant-evaluation.md) | Constant evaluation | Accepted |
 | [0034](0034-semantic-error-propagation.md) | Semantic error propagation | Accepted |
+| [0035](0035-control-flow-analysis.md) | Control-flow analysis | Accepted |
 
 ## Template
 
