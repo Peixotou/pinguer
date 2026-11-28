@@ -1,0 +1,48 @@
+//! Symbols: what names denote.
+
+use std::num::NonZeroU32;
+
+use pinguer_ast::NodeId;
+use pinguer_source::Span;
+
+/// Identifies a symbol of an [`Analysis`](crate::Analysis): an index into
+/// its symbols, assigned in the order declarations are met.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SymbolId(NonZeroU32);
+
+impl SymbolId {
+    /// The symbol at `index`. Stored as `index + 1`, so that an
+    /// `Option<SymbolId>` takes no more space than a `SymbolId`.
+    pub(crate) fn new(index: usize) -> Self {
+        let id = u32::try_from(index + 1).expect("symbols are fewer than nodes");
+        Self(NonZeroU32::new(id).expect("index + 1 is not zero"))
+    }
+
+    /// Returns the index of the symbol.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.0.get() as usize - 1
+    }
+}
+
+/// What kind of entity a symbol is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SymbolKind {
+    /// A function declared with `func`.
+    Function,
+    /// A constant declared with `const`, at the top level or in a block.
+    Const,
+}
+
+/// A declared entity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Symbol {
+    /// The declared name.
+    pub name: Box<str>,
+    /// What the symbol is.
+    pub kind: SymbolKind,
+    /// The span of the name in the declaration.
+    pub span: Span,
+    /// The declaring node.
+    pub node: NodeId,
+}
