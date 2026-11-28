@@ -37,6 +37,7 @@ supersedes an earlier one.
 | [0028](0028-ast-representation.md) | AST representation | Accepted |
 | [0029](0029-parser-error-recovery.md) | Parser error recovery | Accepted |
 | [0030](0030-parser-resource-limits.md) | Parser resource limits | Accepted |
+| [0031](0031-semantic-analysis-architecture.md) | Semantic analysis architecture | Accepted |
 
 ## Template
 
