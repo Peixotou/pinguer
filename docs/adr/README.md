@@ -39,6 +39,7 @@ supersedes an earlier one.
 | [0030](0030-parser-resource-limits.md) | Parser resource limits | Accepted |
 | [0031](0031-semantic-analysis-architecture.md) | Semantic analysis architecture | Accepted |
 | [0032](0032-expected-types-and-literals.md) | Expected types and literal typing | Accepted |
+| [0033](0033-constant-evaluation.md) | Constant evaluation | Accepted |
 
 ## Template
 
