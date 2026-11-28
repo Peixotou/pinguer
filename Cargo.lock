@@ -46,5 +46,9 @@ dependencies = [
 ]
 
 [[package]]
+name = "pinguer_semantic"
+version = "0.1.0-dev"
+
+[[package]]
 name = "pinguer_source"
 version = "0.1.0-dev"
