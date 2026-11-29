@@ -112,11 +112,16 @@ impl<'a> Analyzer<'a> {
             .lookup(&name.name)
             .or_else(|| self.top.get(&*name.name).copied());
         if found.is_none() {
-            self.diagnostics.push(
-                Diagnostic::error(format!("undefined name `{}`", name.name))
-                    .with_code(codes::UNDEFINED_NAME)
-                    .with_primary(name.span, "not declared in this scope"),
-            );
+            let mut diagnostic = Diagnostic::error(format!("undefined name `{}`", name.name))
+                .with_code(codes::UNDEFINED_NAME)
+                .with_primary(name.span, "not declared in this scope");
+            if matches!(&*name.name, "print" | "println") {
+                diagnostic = diagnostic.with_note(format!(
+                    "`{}` is a function of the module `std.io`: after `import std.io` it is called as `io.{}`",
+                    name.name, name.name
+                ));
+            }
+            self.diagnostics.push(diagnostic);
         }
         found
     }

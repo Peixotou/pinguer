@@ -888,6 +888,86 @@ mod values {
     }
 }
 
+mod printing {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    fn body(text: &str) -> Checked {
+        check(&format!(
+            "import std.io\nfunc g() {{\n}}\nfunc main() {{\n{text}\n}}"
+        ))
+    }
+
+    #[test]
+    fn every_type_but_unit_can_be_printed() {
+        for arg in [
+            "true",
+            "1",
+            "-5",
+            "1.5",
+            "'c'",
+            "\"s\"",
+            "1 as u8",
+            "2.5 as f32",
+        ] {
+            for function in ["print", "println"] {
+                let checked = body(&format!("    io.{function}({arg})"));
+                assert!(
+                    checked.codes.is_empty(),
+                    "{function}({arg}): {:?}",
+                    checked.messages
+                );
+            }
+        }
+        // A literal has its default type.
+        let checked = body("    io.println(1)");
+        assert!(checked.types().contains(&Some(Type::I64)));
+    }
+
+    #[test]
+    fn unit_cannot_be_printed() {
+        let checked = body("    io.println(g())");
+        assert_eq!(checked.codes, ["P4010"]);
+        assert_eq!(checked.messages, ["`()` cannot be printed by `io.println`"]);
+        assert_eq!(checked.labelled, ["g()"]);
+    }
+
+    #[test]
+    fn print_takes_one_argument() {
+        for (text, count) in [
+            ("    io.print()", "0 were"),
+            ("    io.println(1, 2)", "2 were"),
+        ] {
+            let checked = body(text);
+            assert_eq!(checked.codes, ["P4009"], "{text}");
+            assert!(
+                checked.messages[0].ends_with(&format!("but {count} given")),
+                "{:?}",
+                checked.messages
+            );
+        }
+    }
+
+    #[test]
+    fn print_without_its_module_is_undefined_with_a_note() {
+        let mut map = SourceMap::new();
+        let text = "func main() {\n    println(1)\n}";
+        let file = map.add("t.pgr", text).unwrap();
+        let mut diagnostics = Diagnostics::new();
+        let tokens = pinguer_lexer::tokenize(file, text, &mut diagnostics);
+        let tree = pinguer_parser::parse(file, text, tokens, &mut diagnostics);
+        let _ = pinguer_semantic::analyze(&tree, &mut diagnostics);
+        let reported = diagnostics.as_slice();
+        assert_eq!(reported.len(), 1);
+        assert_eq!(reported[0].code.unwrap().to_string(), "P3004");
+        assert!(
+            reported[0].notes[0].contains("io.println"),
+            "{:?}",
+            reported[0].notes
+        );
+    }
+}
+
 mod literals {
     use super::*;
 

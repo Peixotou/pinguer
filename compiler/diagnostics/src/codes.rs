@@ -194,6 +194,9 @@ define_codes! {
     NOT_CALLABLE = 4008, "only functions can be called";
     /// A call with more or fewer arguments than the function has parameters.
     WRONG_ARGUMENT_COUNT = 4009, "wrong number of arguments";
+    /// An argument of `io.print` or `io.println` of a type that cannot be
+    /// printed.
+    NOT_PRINTABLE = 4010, "value cannot be printed";
 }
 
 #[cfg(test)]

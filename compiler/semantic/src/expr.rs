@@ -204,10 +204,8 @@ impl<'a> Analyzer<'a> {
         let symbol = &self.symbols[function.index()];
         match symbol.kind {
             SymbolKind::Function => {}
-            SymbolKind::Builtin(_) => {
-                for arg in args {
-                    self.expr(arg, None);
-                }
+            SymbolKind::Builtin(builtin) => {
+                self.print(builtin, args, span);
                 return Type::Unit;
             }
             _ => {
@@ -248,6 +246,36 @@ impl<'a> Analyzer<'a> {
             }
         }
         ret
+    }
+
+    /// `io.print` and `io.println` take one argument of any v0.1 type but
+    /// `()` (STANDARD_LIBRARY.md §2); a literal has its default type.
+    fn print(&mut self, builtin: crate::Builtin, args: &'a [ast::Expr], span: Span) {
+        let name = match builtin {
+            crate::Builtin::Print => "print",
+            crate::Builtin::Println => "println",
+        };
+        if args.len() != 1 {
+            self.diagnostics.push(
+                Diagnostic::error(format!(
+                    "`io.{name}` takes 1 argument, but {} {} given",
+                    args.len(),
+                    if args.len() == 1 { "was" } else { "were" }
+                ))
+                .with_code(codes::WRONG_ARGUMENT_COUNT)
+                .with_primary(span, "expected 1 argument"),
+            );
+        }
+        for arg in args {
+            if self.expr(arg, None) == Type::Unit {
+                self.diagnostics.push(
+                    Diagnostic::error(format!("`()` cannot be printed by `io.{name}`"))
+                        .with_code(codes::NOT_PRINTABLE)
+                        .with_primary(arg.span, "this has type `()`")
+                        .with_note("every v0.1 type but `()` can be printed"),
+                );
+            }
+        }
     }
 
     fn not_callable(&mut self, callee: &ast::Expr, kind: Option<SymbolKind>) {
