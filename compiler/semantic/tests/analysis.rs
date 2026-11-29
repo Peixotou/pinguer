@@ -696,6 +696,15 @@ mod conversions {
     }
 
     #[test]
+    fn characters_convert_to_every_integer_type() {
+        for to in INTEGERS {
+            let (codes, result) = convert("char", to);
+            assert!(codes.is_empty(), "char as {to}: {codes:?}");
+            assert_eq!(result, Type::from_name(to).unwrap());
+        }
+    }
+
+    #[test]
     fn a_literal_operand_has_its_default_type() {
         let checked = check("func f() {\n    let r = 300 as u8\n}");
         assert!(checked.codes.is_empty(), "{:?}", checked.messages);

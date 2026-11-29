@@ -206,6 +206,8 @@ fn convertible(from: Type, to: Type) -> bool {
         // `f32` to `f64` is exact; `f64` to `f32` rounds to nearest, and
         // values beyond its range become infinities.
         || (from.is_float() && to.is_float())
+        // The scalar value; one that does not fit traps.
+        || (from == Type::Char && to.is_integer())
 }
 
 /// Returns `true` if the type of `expr` comes from its context (ADR-0032):
