@@ -522,6 +522,85 @@ mod shifts {
     }
 }
 
+mod comparisons {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    fn body(text: &str) -> Checked {
+        check(&format!(
+            "func f(a: u8, x: int, y: f64, b: bool, c: char, s: string) {{\n{text}\n}}"
+        ))
+    }
+
+    #[test]
+    fn equality_applies_to_every_primitive_type_and_gives_bool() {
+        for op in ["==", "!="] {
+            for operand in ["a", "x", "y", "b", "c", "s"] {
+                let checked = body(&format!("    let r = {operand} {op} {operand}"));
+                assert!(
+                    checked.codes.is_empty(),
+                    "{operand} {op}: {:?}",
+                    checked.messages
+                );
+                assert_eq!(checked.type_of_symbol("r"), Type::Bool);
+            }
+        }
+    }
+
+    #[test]
+    fn ordering_applies_to_numbers_and_characters() {
+        for op in ["<", "<=", ">", ">="] {
+            for operand in ["a", "x", "y", "c"] {
+                let checked = body(&format!("    let r = {operand} {op} {operand}"));
+                assert!(
+                    checked.codes.is_empty(),
+                    "{operand} {op}: {:?}",
+                    checked.messages
+                );
+                assert_eq!(checked.type_of_symbol("r"), Type::Bool);
+            }
+            for (operand, ty) in [("b", "bool"), ("s", "string")] {
+                let checked = body(&format!("    let r = {operand} {op} {operand}"));
+                assert_eq!(checked.codes, ["P4005"], "{operand} {op}");
+                assert_eq!(
+                    checked.messages,
+                    [format!("operator `{op}` cannot be applied to `{ty}`")]
+                );
+                // Still `bool`, so that its uses are not reported.
+                assert_eq!(checked.type_of_symbol("r"), Type::Bool);
+            }
+        }
+    }
+
+    #[test]
+    fn literals_take_the_other_operands_type() {
+        let checked = body("    let r = a < 200\n    let t = 200 > a\n    let u = a == 300");
+        assert_eq!(checked.codes, ["P4002"]);
+        assert_eq!(checked.labelled, ["300"]);
+        // Literals alone compare as their default type.
+        let checked = body("    let r = 1 < 2\n    let t = 1.5 == 2.5");
+        assert!(checked.codes.is_empty());
+        assert_eq!(checked.types()[1..3], [Some(Type::I64); 2]);
+    }
+
+    #[test]
+    fn operands_of_different_types_are_a_mismatch() {
+        let checked = body("    let r = x == y");
+        assert_eq!(checked.codes, ["P4001"]);
+        assert_eq!(checked.messages, ["expected `i64`, found `f64`"]);
+        assert_eq!(body("    let r = c == 1").codes, ["P4001"]);
+    }
+
+    #[test]
+    fn bitwise_operators_bind_more_tightly_than_comparisons() {
+        // `(a & 0x0F) == 0`: both literals are `u8`.
+        let checked = body("    let r = a & 0x0F == 0");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.type_of_symbol("r"), Type::Bool);
+        assert!(checked.types()[1..].iter().all(|&ty| ty == Some(Type::U8)));
+    }
+}
+
 mod literals {
     use super::*;
 

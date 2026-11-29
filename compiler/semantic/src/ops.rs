@@ -16,6 +16,9 @@ enum Level {
     /// `<<` `>>`: a value and a shift amount of one integer type, which is
     /// the result.
     Shift,
+    /// `==` `!=` `<` `<=` `>` `>=`: two operands of one type; the result is
+    /// `bool`.
+    Comparison,
     /// Every other level, typed by later rules.
     Other,
 }
@@ -27,16 +30,25 @@ impl Level {
             B::Mul | B::Div | B::Rem | B::Add | B::Sub => Level::Arithmetic,
             B::BitAnd | B::BitXor | B::BitOr => Level::Bitwise,
             B::Shl | B::Shr => Level::Shift,
+            B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => Level::Comparison,
             _ => Level::Other,
         }
     }
 
-    /// Returns `true` if the operators of this level apply to `ty`.
-    fn accepts(self, ty: Type) -> bool {
+    /// Returns `true` if `op`, an operator of this level, applies to `ty`.
+    fn accepts(self, op: ast::BinaryOp, ty: Type) -> bool {
         match self {
             Level::Arithmetic => ty.is_integer() || ty.is_float(),
             // Not `bool`: logical operators are `&&`, `||` and `!`.
             Level::Bitwise | Level::Shift => ty.is_integer(),
+            // Strings are equal or not; whether they are ordered is
+            // unresolved (TYPE_SYSTEM.md §12).
+            Level::Comparison if matches!(op, ast::BinaryOp::Eq | ast::BinaryOp::Ne) => {
+                ty.is_integer()
+                    || ty.is_float()
+                    || matches!(ty, Type::Bool | Type::Char | Type::String)
+            }
+            Level::Comparison => ty.is_integer() || ty.is_float() || ty == Type::Char,
             Level::Other => false,
         }
     }
@@ -80,12 +92,20 @@ impl<'a> Analyzer<'a> {
         let ty = match anchor {
             Some((ty, _)) => ty,
             None => expected
-                .filter(|&ty| level.passes_expectation() && level.accepts(ty))
+                .filter(|&ty| level.passes_expectation() && level.accepts(head.op, ty))
                 .unwrap_or_else(|| default_type(first)),
         };
         // An operator that does not apply to the operand type is the one
         // problem reported; the operands are still typed.
-        let valid = ty == Type::Error || level.accepts(ty);
+        let valid = ty == Type::Error || level.accepts(head.op, ty);
+        // A comparison is `bool` whatever its operands are (ADR-0034).
+        let result = |ty| {
+            if level == Level::Comparison {
+                Type::Bool
+            } else {
+                ty
+            }
+        };
         if !valid {
             self.invalid_operands(head.op, head.op_span, ty);
         }
@@ -93,7 +113,7 @@ impl<'a> Analyzer<'a> {
             self.expr(operand, valid.then_some(ty));
         }
         if !valid {
-            return Type::Error;
+            return result(Type::Error);
         }
         // Every operand has the operand type.
         for operand in operands() {
@@ -101,7 +121,7 @@ impl<'a> Analyzer<'a> {
             let reason = anchor.map(|(_, span)| (span, "the operand type comes from here"));
             self.require(ty, found, operand.span, reason);
         }
-        ty
+        result(ty)
     }
 
     /// A prefix operator: `-` applies to signed integers and floating-point
