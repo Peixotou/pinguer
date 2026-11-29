@@ -13,9 +13,9 @@ workspace = true
 
 [dependencies]
 pinguer_source.workspace = true
+pinguer_diagnostics.workspace = true
 pinguer_ast.workspace = true
 
 [dev-dependencies]
-pinguer_diagnostics.workspace = true
 pinguer_lexer.workspace = true
 pinguer_parser.workspace = true

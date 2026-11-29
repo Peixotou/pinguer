@@ -9,6 +9,14 @@ use pinguer_source::SourceMap;
 struct Checked {
     tree: pinguer_ast::File,
     analysis: Analysis,
+    /// Codes of the semantic diagnostics, in order.
+    codes: Vec<String>,
+    /// Their messages.
+    messages: Vec<String>,
+    /// The source text that each one's primary label covers.
+    labelled: Vec<String>,
+    /// The source text that each one's secondary labels cover.
+    secondary: Vec<Vec<String>>,
 }
 
 /// Lexes, parses and analyses `text`, which must be free of lexical and
@@ -24,8 +32,65 @@ fn check(text: &str) -> Checked {
         "{text:?}: {:?}",
         diagnostics.as_slice()
     );
-    let analysis = pinguer_semantic::analyze(&tree);
-    Checked { tree, analysis }
+    let analysis = pinguer_semantic::analyze(&tree, &mut diagnostics);
+    let snippet = |label: &pinguer_diagnostics::Label| map.snippet(label.span).to_owned();
+    Checked {
+        codes: diagnostics
+            .iter()
+            .map(|d| d.code.map_or_else(String::new, |code| code.to_string()))
+            .collect(),
+        messages: diagnostics.iter().map(|d| d.message.clone()).collect(),
+        labelled: diagnostics
+            .iter()
+            .map(|d| d.main_label().map(snippet).unwrap_or_default())
+            .collect(),
+        secondary: diagnostics
+            .iter()
+            .map(|d| {
+                d.labels
+                    .iter()
+                    .filter(|label| label.style == pinguer_diagnostics::LabelStyle::Secondary)
+                    .map(snippet)
+                    .collect()
+            })
+            .collect(),
+        tree,
+        analysis,
+    }
+}
+
+mod duplicates {
+    use super::*;
+
+    #[test]
+    fn a_top_level_name_declared_twice_is_reported_at_the_second() {
+        for text in [
+            "func f() {\n}\nfunc f() {\n}",
+            "const X = 1\nconst X = 2",
+            "func g() {\n}\nconst g = 1",
+            "const h = 1\nfunc h() {\n}",
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P3001"], "{text:?}");
+            assert_eq!(checked.secondary, [vec![checked.labelled[0].clone()]]);
+            let second = text.rfind(&*checked.labelled[0]).unwrap();
+            let duplicate = checked.analysis.symbols()[1].span.start as usize;
+            assert_eq!(duplicate, second, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn each_duplicate_is_reported_and_still_becomes_a_symbol() {
+        let checked = check("const X = 1\nconst X = 2\nconst X = 3");
+        assert_eq!(checked.codes, ["P3001", "P3001"]);
+        assert_eq!(checked.analysis.symbols().len(), 3);
+    }
+
+    #[test]
+    fn the_message_names_the_duplicate() {
+        let checked = check("func main() {\n}\nfunc main() {\n}");
+        assert_eq!(checked.messages, ["`main` is declared more than once"]);
+    }
 }
 
 mod collection {

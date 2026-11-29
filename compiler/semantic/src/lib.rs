@@ -12,6 +12,7 @@ mod ty;
 use std::collections::HashMap;
 
 use pinguer_ast as ast;
+use pinguer_diagnostics::Diagnostics;
 
 pub use symbol::{Symbol, SymbolId, SymbolKind};
 pub use ty::Type;
@@ -49,10 +50,12 @@ impl Analysis {
     }
 }
 
-/// Analyses `file`.
+/// Analyses `file`, reporting problems to `diagnostics`. The analysis is
+/// complete even then (ADR-0034).
 #[must_use]
-pub fn analyze(file: &ast::File) -> Analysis {
+pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
     let mut analyzer = Analyzer {
+        diagnostics,
         symbols: Vec::new(),
         symbol_of: vec![None; file.node_count as usize],
         top: HashMap::new(),
@@ -66,6 +69,7 @@ pub fn analyze(file: &ast::File) -> Analysis {
 
 /// The state of an analysis in progress.
 struct Analyzer<'a> {
+    diagnostics: &'a mut Diagnostics,
     symbols: Vec<Symbol>,
     symbol_of: Vec<Option<SymbolId>>,
     /// The top-level names: functions and constants.

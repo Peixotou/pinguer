@@ -156,6 +156,9 @@ define_codes! {
     NESTING_TOO_DEEP = 2019, "nesting exceeds the parser's limit";
     /// A file with more syntax tree nodes than node IDs exist.
     TOO_MANY_NODES = 2020, "file has more syntax tree nodes than can be numbered";
+
+    /// A name declared twice in the same scope.
+    DUPLICATE_DECLARATION = 3001, "name declared more than once in the same scope";
 }
 
 #[cfg(test)]
