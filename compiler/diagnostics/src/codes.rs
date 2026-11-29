@@ -201,6 +201,8 @@ define_codes! {
     NOT_A_CALL = 4011, "expression statement that is not a call";
     /// An assignment to something other than a `var` binding.
     ASSIGNMENT_TO_IMMUTABLE = 4012, "assignment to an immutable binding";
+    /// `return` without a value in a function whose return type is not `()`.
+    MISSING_RETURN_VALUE = 4013, "`return` without a value";
 }
 
 #[cfg(test)]

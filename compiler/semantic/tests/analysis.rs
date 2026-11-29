@@ -1044,6 +1044,29 @@ mod statements {
     }
 
     #[test]
+    fn returned_values_have_the_return_type() {
+        let checked = check("func f() -> u8 {\n    return 200\n}\nfunc g() {\n    return\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let checked = check(
+            "func f() -> u8 {\n    return 300\n}\nfunc g() -> bool {\n    return 1\n}\nfunc h() {\n    return 1\n}",
+        );
+        assert_eq!(checked.codes, ["P4002", "P4001", "P4001"]);
+        assert_eq!(checked.secondary[1], ["bool"]);
+        assert_eq!(checked.messages[2], "expected `()`, found `i64`");
+    }
+
+    #[test]
+    fn a_function_with_a_return_type_returns_a_value() {
+        let checked = check("func f() -> int {\n    return\n}");
+        assert_eq!(checked.codes, ["P4013"]);
+        assert_eq!(
+            checked.messages,
+            ["`return` without a value in a function that returns `i64`"]
+        );
+        assert_eq!(checked.secondary, [vec!["int".to_owned()]]);
+    }
+
+    #[test]
     fn conditions_must_be_bool() {
         let checked = check(
             "func f(x: int, b: bool) {\n    if b {\n    } else if x < 1 {\n    }\n    while !b {\n    }\n}",

@@ -16,6 +16,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn function(&mut self, func: &'a ast::Func) {
+        self.ret = func.ret.as_ref().map_or((Type::Unit, None), |ret| {
+            (
+                self.types[ret.id.index()].unwrap_or(Type::Error),
+                Some(ret.span),
+            )
+        });
         self.locals.enter();
         for param in &func.params {
             let ty = self.types[param.ty.id.index()].unwrap_or(Type::Error);
@@ -65,7 +71,22 @@ impl<'a> Analyzer<'a> {
             }
             ast::StmtKind::Expr(expr) => self.expr_stmt(expr),
             ast::StmtKind::Return(Some(expr)) => {
-                self.expr(expr, None);
+                let (ret, span) = self.ret;
+                let found = self.expr(expr, Some(ret));
+                let reason = span.map(|span| (span, "return type declared here"));
+                self.require(ret, found, expr.span, reason);
+            }
+            ast::StmtKind::Return(None) if !matches!(self.ret.0, Type::Unit | Type::Error) => {
+                let (ret, span) = self.ret;
+                let mut diagnostic = Diagnostic::error(format!(
+                    "`return` without a value in a function that returns `{ret}`"
+                ))
+                .with_code(codes::MISSING_RETURN_VALUE)
+                .with_primary(stmt.span, format!("expected a value of type `{ret}`"));
+                if let Some(span) = span {
+                    diagnostic = diagnostic.with_secondary(span, "return type declared here");
+                }
+                self.diagnostics.push(diagnostic);
             }
             ast::StmtKind::Block(block) => self.block(block),
             ast::StmtKind::Return(None)

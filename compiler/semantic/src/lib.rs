@@ -76,6 +76,7 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         top: HashMap::new(),
         locals: scope::Locals::default(),
         builtins: [None; 2],
+        ret: (Type::Unit, None),
     };
     analyzer.collect(file);
     analyzer.signatures(file);
@@ -99,6 +100,9 @@ struct Analyzer<'a> {
     locals: scope::Locals<'a>,
     /// The symbols of the standard library functions used so far.
     builtins: [Option<SymbolId>; 2],
+    /// The return type of the function being analysed, and the span where
+    /// it is written.
+    ret: (Type, Option<pinguer_source::Span>),
 }
 
 impl Analyzer<'_> {
