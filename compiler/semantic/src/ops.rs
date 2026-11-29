@@ -197,7 +197,10 @@ impl<'a> Analyzer<'a> {
 
 /// Returns `true` if `as` converts `from` to `to` (TYPE_SYSTEM.md §7).
 fn convertible(from: Type, to: Type) -> bool {
-    from == to || (from.is_integer() && to.is_integer())
+    from == to
+        || (from.is_integer() && to.is_integer())
+        // Rounded to the nearest representable value, ties to even.
+        || (from.is_integer() && to.is_float())
 }
 
 /// Returns `true` if the type of `expr` comes from its context (ADR-0032):
