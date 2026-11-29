@@ -772,7 +772,8 @@ mod calls {
     use super::*;
     use pinguer_semantic::Type;
 
-    const FUNCTIONS: &str = "func f(a: u8, b: string) -> bool {\n}\nfunc g() {\n}\nconst C = 1\n";
+    const FUNCTIONS: &str =
+        "func f(a: u8, b: string) -> bool {\n    return true\n}\nfunc g() {\n}\nconst C = 1\n";
 
     fn body(text: &str) -> Checked {
         check(&format!("{FUNCTIONS}func main() {{\n{text}\n}}"))
@@ -974,7 +975,7 @@ mod statements {
     #[test]
     fn calls_are_statements() {
         let checked = check(
-            "import std.io\nfunc g() -> int {\n}\nfunc main() {\n    g()\n    (g())\n    io.println(1)\n}",
+            "import std.io\nfunc g() -> int {\n    return 1\n}\nfunc main() {\n    g()\n    (g())\n    io.println(1)\n}",
         );
         assert!(checked.codes.is_empty(), "{:?}", checked.messages);
     }
@@ -1091,6 +1092,57 @@ mod statements {
         assert_eq!(checked.codes, ["P4001"; 3]);
         assert_eq!(checked.labelled, ["x", "1", "\"s\""]);
         assert_eq!(checked.messages[0], "expected `bool`, found `i64`");
+    }
+}
+
+mod returns {
+    use super::*;
+
+    fn codes(body: &str) -> Vec<String> {
+        check(&format!("func f(b: bool) -> int {{\n{body}\n}}")).codes
+    }
+
+    #[test]
+    fn every_path_of_a_function_with_a_return_type_returns() {
+        for body in [
+            "    return 1",
+            "    if b {\n        return 1\n    } else {\n        return 2\n    }",
+            "    if b {\n        return 1\n    } else if !b {\n        return 2\n    } else {\n        return 3\n    }",
+            "    {\n        return 1\n    }",
+            "    while b {\n    }\n    return 1",
+            "    if b {\n        return 1\n    }\n    return 2",
+        ] {
+            assert!(codes(body).is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_path_that_reaches_the_end_is_reported_at_the_closing_brace() {
+        for body in [
+            "",
+            "    let x = 1",
+            "    if b {\n        return 1\n    }",
+            "    if b {\n        return 1\n    } else if !b {\n        return 2\n    }",
+            "    if b {\n        return 1\n    } else {\n    }",
+            // A loop can always complete, `while true` included.
+            "    while true {\n        return 1\n    }",
+            "    while b {\n        break\n    }",
+        ] {
+            assert_eq!(codes(body), ["P4016"], "{body}");
+        }
+        let checked = check("func f() -> u8 {\n}");
+        assert_eq!(checked.labelled, ["}"]);
+        assert_eq!(checked.secondary, [vec!["u8".to_owned()]]);
+        assert_eq!(
+            checked.messages,
+            ["`f` can reach its end without returning a value"]
+        );
+    }
+
+    #[test]
+    fn unit_functions_and_erroneous_return_types_need_no_return() {
+        let checked = check("func f() {\n}\nfunc g() -> Missing {\n}");
+        assert_eq!(checked.codes, ["P3003"]);
     }
 }
 
@@ -1382,7 +1434,7 @@ mod signatures {
 
     #[test]
     fn written_types_are_recorded_per_node() {
-        let checked = check("func f(a: string) -> bool {\n}");
+        let checked = check("func f(a: string) -> bool {\n    return true\n}");
         let pinguer_ast::ItemKind::Func(func) = &checked.tree.items[0].kind else {
             unreachable!()
         };
@@ -1428,7 +1480,7 @@ mod signatures {
     #[test]
     fn type_and_value_names_are_separate() {
         // A function named `int` does not hide the type.
-        let checked = check("func int(a: int) -> int {\n}");
+        let checked = check("func int(a: int) -> int {\n    return a\n}");
         assert!(checked.codes.is_empty(), "{:?}", checked.messages);
         assert_eq!(checked.analysis.symbols()[0].ty, Type::I64);
     }

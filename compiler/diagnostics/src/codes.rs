@@ -207,6 +207,9 @@ define_codes! {
     BREAK_OUTSIDE_LOOP = 4014, "`break` outside of a loop";
     /// `continue` outside of a loop.
     CONTINUE_OUTSIDE_LOOP = 4015, "`continue` outside of a loop";
+    /// A function with a return type whose body can complete without a
+    /// `return`.
+    MISSING_RETURN = 4016, "function can end without returning a value";
 }
 
 #[cfg(test)]

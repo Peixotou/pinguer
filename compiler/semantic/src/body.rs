@@ -32,45 +32,82 @@ impl<'a> Analyzer<'a> {
         }
         // A function's parameters and the top level of its body form a
         // single scope (LANGUAGE_SPECIFICATION.md §5.1).
-        self.stmts(&func.body.stmts);
+        let completes = self.stmts(&func.body.stmts);
         self.locals.leave();
-    }
-
-    fn block(&mut self, block: &'a ast::Block) {
-        self.locals.enter();
-        self.stmts(&block.stmts);
-        self.locals.leave();
-    }
-
-    fn stmts(&mut self, stmts: &'a [ast::Stmt]) {
-        for stmt in stmts {
-            self.stmt(stmt);
+        let (ret, span) = self.ret;
+        if completes && !matches!(ret, Type::Unit | Type::Error) {
+            let end = func.body.span.end;
+            let brace = pinguer_source::Span::new(func.body.span.file, end - 1, end);
+            let mut diagnostic = Diagnostic::error(format!(
+                "`{}` can reach its end without returning a value",
+                func.name.name
+            ))
+            .with_code(codes::MISSING_RETURN)
+            .with_primary(
+                brace,
+                format!("expected a `return` of a value of type `{ret}`"),
+            )
+            .with_note("a function with a return type must return a value on every path");
+            if let Some(span) = span {
+                diagnostic = diagnostic.with_secondary(span, "return type declared here");
+            }
+            self.diagnostics.push(diagnostic);
         }
     }
 
-    fn stmt(&mut self, stmt: &'a ast::Stmt) {
+    fn block(&mut self, block: &'a ast::Block) -> bool {
+        self.locals.enter();
+        let completes = self.stmts(&block.stmts);
+        self.locals.leave();
+        completes
+    }
+
+    /// Analyses a sequence of statements, all of them, and returns whether
+    /// control can reach its end: not if one of them cannot complete.
+    fn stmts(&mut self, stmts: &'a [ast::Stmt]) -> bool {
+        let mut completes = true;
+        for stmt in stmts {
+            completes &= self.stmt(stmt);
+        }
+        completes
+    }
+
+    /// Analyses a statement and returns whether control can continue after
+    /// it (ADR-0035): not after `return`, `break` or `continue`, nor after
+    /// an `if` with an `else` none of whose branches can complete. A
+    /// `while` loop can always complete.
+    fn stmt(&mut self, stmt: &'a ast::Stmt) -> bool {
         match &stmt.kind {
-            ast::StmtKind::Binding(binding) => self.local_binding(binding, stmt.id),
+            ast::StmtKind::Binding(binding) => {
+                self.local_binding(binding, stmt.id);
+                true
+            }
             ast::StmtKind::Assign {
                 target,
                 op,
                 op_span,
                 value,
-            } => self.assignment(stmt.id, target, *op, *op_span, value),
+            } => {
+                self.assignment(stmt.id, target, *op, *op_span, value);
+                true
+            }
             ast::StmtKind::If(if_stmt) => {
+                let mut completes = if_stmt.else_block.is_none();
                 for branch in &if_stmt.branches {
                     self.condition(&branch.cond);
-                    self.block(&branch.block);
+                    completes |= self.block(&branch.block);
                 }
                 if let Some(block) = &if_stmt.else_block {
-                    self.block(block);
+                    completes |= self.block(block);
                 }
+                completes
             }
             ast::StmtKind::While { cond, body } => {
                 self.condition(cond);
                 self.loops += 1;
                 self.block(body);
                 self.loops -= 1;
+                true
             }
             ast::StmtKind::Break | ast::StmtKind::Continue if self.loops == 0 => {
                 let (code, keyword) = if stmt.kind == ast::StmtKind::Break {
@@ -83,13 +120,18 @@ impl<'a> Analyzer<'a> {
                         .with_code(code)
                         .with_primary(stmt.span, "not inside a `while` loop"),
                 );
+                false
             }
-            ast::StmtKind::Expr(expr) => self.expr_stmt(expr),
+            ast::StmtKind::Expr(expr) => {
+                self.expr_stmt(expr);
+                true
+            }
             ast::StmtKind::Return(Some(expr)) => {
                 let (ret, span) = self.ret;
                 let found = self.expr(expr, Some(ret));
                 let reason = span.map(|span| (span, "return type declared here"));
                 self.require(ret, found, expr.span, reason);
+                false
             }
             ast::StmtKind::Return(None) if !matches!(self.ret.0, Type::Unit | Type::Error) => {
                 let (ret, span) = self.ret;
@@ -102,12 +144,11 @@ impl<'a> Analyzer<'a> {
                     diagnostic = diagnostic.with_secondary(span, "return type declared here");
                 }
                 self.diagnostics.push(diagnostic);
+                false
             }
             ast::StmtKind::Block(block) => self.block(block),
-            ast::StmtKind::Return(None)
-            | ast::StmtKind::Break
-            | ast::StmtKind::Continue
-            | ast::StmtKind::Error => {}
+            ast::StmtKind::Return(None) | ast::StmtKind::Break | ast::StmtKind::Continue => false,
+            ast::StmtKind::Error => true,
         }
     }
 
