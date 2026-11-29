@@ -174,11 +174,25 @@ impl<'a> Analyzer<'a> {
         let from = self.expr(operand, None);
         let to = self.ty(target);
         if from != Type::Error && to != Type::Error && !convertible(from, to) {
-            self.diagnostics.push(
+            let mut diagnostic =
                 Diagnostic::error(format!("cannot convert `{from}` to `{to}` with `as`"))
                     .with_code(codes::INVALID_CONVERSION)
-                    .with_primary(operand.span.to(target.span), "conversion not allowed"),
-            );
+                    .with_primary(operand.span.to(target.span), "conversion not allowed");
+            let note = if from.is_integer() && to == Type::Char {
+                Some(
+                    "not every integer is a Unicode scalar value, so integers do not convert to `char`",
+                )
+            } else if from == Type::Bool || to == Type::Bool {
+                Some("`bool` converts to no other type, and no other type converts to `bool`")
+            } else if from == Type::String || to == Type::String {
+                Some("no type converts to or from `string`")
+            } else {
+                None
+            };
+            if let Some(note) = note {
+                diagnostic = diagnostic.with_note(note);
+            }
+            self.diagnostics.push(diagnostic);
         }
         to
     }

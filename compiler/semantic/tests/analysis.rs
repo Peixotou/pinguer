@@ -705,6 +705,43 @@ mod conversions {
     }
 
     #[test]
+    fn every_other_conversion_is_rejected() {
+        let all = [
+            "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "char",
+            "string",
+        ];
+        let numeric = |ty: &str| ty.starts_with(['i', 'u', 'f']);
+        let allowed = |from: &str, to: &str| {
+            from == to
+                || (numeric(from) && numeric(to))
+                || (from == "char" && to.starts_with(['i', 'u']))
+        };
+        for from in all {
+            for to in all {
+                let (codes, _) = convert(from, to);
+                if allowed(from, to) {
+                    assert!(codes.is_empty(), "{from} as {to}: {codes:?}");
+                } else {
+                    assert_eq!(codes, ["P4007"], "{from} as {to}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rejected_conversions_explain_why() {
+        let mut map = SourceMap::new();
+        let text = "func f(x: int, b: bool, s: string) {\n    let c = x as char\n    let i = b as int\n    let t = s as int\n    let d = 'c' as f64\n}";
+        let file = map.add("t.pgr", text).unwrap();
+        let mut diagnostics = Diagnostics::new();
+        let tokens = pinguer_lexer::tokenize(file, text, &mut diagnostics);
+        let tree = pinguer_parser::parse(file, text, tokens, &mut diagnostics);
+        let _ = pinguer_semantic::analyze(&tree, &mut diagnostics);
+        let notes: Vec<usize> = diagnostics.iter().map(|d| d.notes.len()).collect();
+        assert_eq!(notes, [1, 1, 1, 0]);
+    }
+
+    #[test]
     fn a_literal_operand_has_its_default_type() {
         let checked = check("func f() {\n    let r = 300 as u8\n}");
         assert!(checked.codes.is_empty(), "{:?}", checked.messages);
