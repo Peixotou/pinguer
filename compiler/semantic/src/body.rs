@@ -52,7 +52,7 @@ impl<'a> Analyzer<'a> {
             }
             ast::StmtKind::If(if_stmt) => {
                 for branch in &if_stmt.branches {
-                    self.expr(&branch.cond, None);
+                    self.condition(&branch.cond);
                     self.block(&branch.block);
                 }
                 if let Some(block) = &if_stmt.else_block {
@@ -60,7 +60,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
             ast::StmtKind::While { cond, body } => {
-                self.expr(cond, None);
+                self.condition(cond);
                 self.block(body);
             }
             ast::StmtKind::Expr(expr) => self.expr_stmt(expr),
@@ -93,6 +93,13 @@ impl<'a> Analyzer<'a> {
         let id = self.add_symbol(&binding.name, kind, node);
         self.symbols[id.index()].ty = annotated.unwrap_or(value);
         self.declare_local(&binding.name, id);
+    }
+
+    /// The condition of an `if` or `while` statement, which must be `bool`:
+    /// there is no truthiness (LANGUAGE_SPECIFICATION.md §7).
+    fn condition(&mut self, cond: &'a ast::Expr) {
+        let ty = self.expr(cond, Some(Type::Bool));
+        self.require(Type::Bool, ty, cond.span, None);
     }
 
     /// `ExprStatement = PostfixExpr`, whose outermost operation must be a

@@ -999,6 +999,20 @@ mod statements {
         let checked = check("func main() {\n    missing\n}");
         assert_eq!(checked.codes, ["P3004"]);
     }
+
+    #[test]
+    fn conditions_must_be_bool() {
+        let checked = check(
+            "func f(x: int, b: bool) {\n    if b {\n    } else if x < 1 {\n    }\n    while !b {\n    }\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let checked = check(
+            "func f(x: int) {\n    if x {\n    } else if 1 {\n    }\n    while \"s\" {\n    }\n}",
+        );
+        assert_eq!(checked.codes, ["P4001"; 3]);
+        assert_eq!(checked.labelled, ["x", "1", "\"s\""]);
+        assert_eq!(checked.messages[0], "expected `bool`, found `i64`");
+    }
 }
 
 mod literals {
