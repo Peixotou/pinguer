@@ -276,6 +276,35 @@ mod literals {
     }
 
     #[test]
+    fn floating_point_literals_must_not_round_to_infinity() {
+        for (ty, value) in [
+            ("f64", "1.7976931348623157e308"),
+            ("f32", "3.4028235e38"),
+            ("f64", "4.9e-324"),
+            ("f32", "1e-45"),
+            ("f64", "1e-400"),
+            ("f32", "0.0"),
+        ] {
+            assert!(binding(ty, value).is_empty(), "{ty} {value}");
+        }
+        for (ty, value) in [("f64", "1e309"), ("f32", "3.5e38"), ("f32", "1e39")] {
+            assert_eq!(binding(ty, value), ["P4004"], "{ty} {value}");
+        }
+        // Without a context the literal is an `f64`.
+        let checked = check(
+            "func f() {
+    let x = 1e39
+    let y = 1e400
+}",
+        );
+        assert_eq!(checked.codes, ["P4004"]);
+        assert_eq!(
+            checked.messages,
+            ["floating-point literal out of range for `f64`"]
+        );
+    }
+
+    #[test]
     fn every_base_is_checked_by_value() {
         assert!(binding("u8", "0xFF").is_empty());
         assert!(binding("u8", "0b1111_1111").is_empty());

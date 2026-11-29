@@ -177,6 +177,8 @@ define_codes! {
     /// An integer literal where a floating-point type is expected, or the
     /// reverse.
     LITERAL_KIND_MISMATCH = 4003, "literal of the wrong kind for its type";
+    /// A floating-point literal that rounds to infinity in its type.
+    FLOAT_LITERAL_OUT_OF_RANGE = 4004, "floating-point literal out of range";
 }
 
 #[cfg(test)]

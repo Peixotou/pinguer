@@ -98,10 +98,19 @@ impl<'a> Analyzer<'a> {
                     self.literal_out_of_range(ty, value.is_none(), span);
                 }
             }
-            ast::Literal::Float(_) => {
+            ast::Literal::Float(digits) => {
                 if let Some(integer) = expected.filter(|ty| ty.is_integer()) {
                     self.wrong_literal("a floating-point", integer, span);
                     return Type::Error;
+                }
+                if float_is_infinite(digits, ty) {
+                    self.diagnostics.push(
+                        Diagnostic::error(format!(
+                            "floating-point literal out of range for `{ty}`"
+                        ))
+                        .with_code(codes::FLOAT_LITERAL_OUT_OF_RANGE)
+                        .with_primary(span, format!("rounds to infinity as `{ty}`")),
+                    );
                 }
             }
             ast::Literal::String(_) | ast::Literal::Char(_) | ast::Literal::Bool(_) => {}
@@ -240,6 +249,17 @@ impl<'a> Analyzer<'a> {
                     "in Pinguer v0.1, `.` applies only to imported modules, as in `io.println`",
                 ),
         );
+    }
+}
+
+/// Returns `true` if the digits of a floating-point literal round to
+/// infinity in `ty`. They are converted directly to `ty` by the standard
+/// library's correctly rounded parser, so an `f32` literal is rounded once
+/// (ADR-0032). Values that round to a subnormal number or to zero are valid.
+fn float_is_infinite(digits: &str, ty: Type) -> bool {
+    match ty {
+        Type::F32 => digits.parse::<f32>().is_ok_and(f32::is_infinite),
+        _ => digits.parse::<f64>().is_ok_and(f64::is_infinite),
     }
 }
 
