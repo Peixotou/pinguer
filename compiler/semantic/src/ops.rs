@@ -201,6 +201,8 @@ fn convertible(from: Type, to: Type) -> bool {
         || (from.is_integer() && to.is_integer())
         // Rounded to the nearest representable value, ties to even.
         || (from.is_integer() && to.is_float())
+        // Truncated toward zero; NaN and values out of range trap.
+        || (from.is_float() && to.is_integer())
 }
 
 /// Returns `true` if the type of `expr` comes from its context (ADR-0032):

@@ -673,6 +673,20 @@ mod conversions {
     }
 
     #[test]
+    fn both_floating_point_types_convert_to_every_integer_type() {
+        for from in ["f32", "f64"] {
+            for to in INTEGERS {
+                let (codes, result) = convert(from, to);
+                assert!(codes.is_empty(), "{from} as {to}: {codes:?}");
+                assert_eq!(result, Type::from_name(to).unwrap());
+            }
+        }
+        // A floating-point literal is an `f64`.
+        let checked = check("func f() {\n    let r = 1.5 as int\n}");
+        assert_eq!(checked.types(), [Some(Type::I64), Some(Type::F64)]);
+    }
+
+    #[test]
     fn a_literal_operand_has_its_default_type() {
         let checked = check("func f() {\n    let r = 300 as u8\n}");
         assert!(checked.codes.is_empty(), "{:?}", checked.messages);
