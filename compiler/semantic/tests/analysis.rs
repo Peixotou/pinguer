@@ -768,6 +768,88 @@ mod conversions {
     }
 }
 
+mod calls {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    const FUNCTIONS: &str = "func f(a: u8, b: string) -> bool {\n}\nfunc g() {\n}\nconst C = 1\n";
+
+    fn body(text: &str) -> Checked {
+        check(&format!("{FUNCTIONS}func main() {{\n{text}\n}}"))
+    }
+
+    #[test]
+    fn a_call_has_the_return_type_and_checks_its_arguments() {
+        let checked = body("    let r = f(200, \"s\")\n    let u = g()");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.type_of_symbol("r"), Type::Bool);
+        assert_eq!(checked.type_of_symbol("u"), Type::Unit);
+        // The literal argument takes the parameter type.
+        assert!(
+            checked.types().contains(&Some(Type::U8)),
+            "{:?}",
+            checked.types()
+        );
+    }
+
+    #[test]
+    fn arguments_must_have_the_parameter_types() {
+        let checked = body("    let r = f(\"s\", 1)\n    let t = f(300, \"s\")");
+        assert_eq!(checked.codes, ["P4001", "P4001", "P4002"]);
+        assert_eq!(checked.labelled, ["\"s\"", "1", "300"]);
+        assert_eq!(checked.messages[0], "expected `u8`, found `string`");
+    }
+
+    #[test]
+    fn the_number_of_arguments_must_match() {
+        for (text, message) in [
+            ("    g(1)", "`g` takes 0 arguments, but 1 was given"),
+            ("    f(1)", "`f` takes 2 arguments, but 1 was given"),
+            (
+                "    f(1, \"s\", 3)",
+                "`f` takes 2 arguments, but 3 were given",
+            ),
+        ] {
+            let checked = body(text);
+            assert_eq!(checked.codes, ["P4009"], "{text}");
+            assert_eq!(checked.messages, [message]);
+            assert_eq!(checked.secondary[0], [text.trim()[..1].to_owned()]);
+        }
+    }
+
+    #[test]
+    fn only_functions_can_be_called() {
+        for (text, message) in [
+            ("    C()", "this is a constant, not a function"),
+            (
+                "    let x = 1\n    x()",
+                "this is a variable, not a function",
+            ),
+            ("    1()", "only functions can be called"),
+        ] {
+            let checked = body(text);
+            assert_eq!(checked.codes, ["P4008"], "{text}");
+            assert_eq!(checked.messages, [message]);
+        }
+        let checked = check("import std.io\nfunc main() {\n    io()\n}");
+        assert_eq!(checked.messages, ["this is a module, not a function"]);
+    }
+
+    #[test]
+    fn calls_may_refer_to_later_and_recursive_functions() {
+        let checked = check(
+            "func a(n: int) -> int {\n    return b(n) + a(n)\n}\nfunc b(n: int) -> int {\n    return a(n)\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+
+    #[test]
+    fn arguments_of_reported_callees_are_still_checked() {
+        let checked = body("    missing(undefined)");
+        assert_eq!(checked.codes, ["P3004", "P3004"]);
+    }
+}
+
 mod literals {
     use super::*;
 

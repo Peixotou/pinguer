@@ -35,13 +35,7 @@ impl<'a> Analyzer<'a> {
             ast::ExprKind::Unary { op, operand } => self.unary(*op, operand, expected, expr.span),
             ast::ExprKind::Binary { first, rest } => self.binary(first, rest, expected),
             ast::ExprKind::Cast { operand, ty } => self.cast(operand, ty),
-            ast::ExprKind::Call { callee, args } => {
-                self.expr(callee, None);
-                for arg in args {
-                    self.expr(arg, None);
-                }
-                Type::Error
-            }
+            ast::ExprKind::Call { callee, args } => self.call(callee, args, expr.span),
             ast::ExprKind::Member { base, name } => {
                 self.member(expr.id, base, name);
                 Type::Error
@@ -176,6 +170,101 @@ impl<'a> Analyzer<'a> {
             diagnostic = diagnostic.with_secondary(span, label);
         }
         self.diagnostics.push(diagnostic);
+    }
+
+    /// A call (TYPE_SYSTEM.md §8). Only a function name, or a function of
+    /// a standard library module, can be called: functions are not values
+    /// in v0.1. The arguments are checked against the parameter types, in
+    /// order, and the call has the function's return type.
+    fn call(&mut self, callee: &'a ast::Expr, args: &'a [ast::Expr], span: Span) -> Type {
+        let function = match &callee.kind {
+            ast::ExprKind::Name(name) => self.resolve(name),
+            ast::ExprKind::Member { base, name } => {
+                self.member(callee.id, base, name);
+                self.symbol_of[callee.id.index()]
+            }
+            _ => {
+                if self.expr(callee, None) != Type::Error {
+                    self.not_callable(callee, None);
+                }
+                None
+            }
+        };
+        let Some(function) = function else {
+            // The callee was reported; its arguments are still checked.
+            for arg in args {
+                self.expr(arg, None);
+            }
+            return Type::Error;
+        };
+        self.symbol_of[callee.id.index()] = Some(function);
+        let symbol = &self.symbols[function.index()];
+        match symbol.kind {
+            SymbolKind::Function => {}
+            SymbolKind::Builtin(_) => {
+                for arg in args {
+                    self.expr(arg, None);
+                }
+                return Type::Unit;
+            }
+            _ => {
+                let kind = symbol.kind;
+                self.not_callable(callee, Some(kind));
+                for arg in args {
+                    self.expr(arg, None);
+                }
+                return Type::Error;
+            }
+        }
+        let (ret, declared) = (symbol.ty, symbol.span);
+        let params = symbol.params.clone();
+        if args.len() != params.len() {
+            let name = &self.symbols[function.index()].name;
+            let plural = if params.len() == 1 { "" } else { "s" };
+            let diagnostic = Diagnostic::error(format!(
+                "`{name}` takes {} argument{plural}, but {} {} given",
+                params.len(),
+                args.len(),
+                if args.len() == 1 { "was" } else { "were" }
+            ))
+            .with_code(codes::WRONG_ARGUMENT_COUNT)
+            .with_primary(span, format!("expected {} argument{plural}", params.len()))
+            .with_secondary(declared, "declared here");
+            self.diagnostics.push(diagnostic);
+        }
+        for (index, arg) in args.iter().enumerate() {
+            let param = params.get(index).copied();
+            let ty = self.expr(arg, param);
+            if let Some(param) = param {
+                self.require(
+                    param,
+                    ty,
+                    arg.span,
+                    Some((declared, "parameter types declared here")),
+                );
+            }
+        }
+        ret
+    }
+
+    fn not_callable(&mut self, callee: &ast::Expr, kind: Option<SymbolKind>) {
+        let what = match kind {
+            Some(SymbolKind::Module(_)) => "a module",
+            Some(SymbolKind::Const) => "a constant",
+            Some(SymbolKind::Let | SymbolKind::Var) => "a variable",
+            Some(SymbolKind::Param) => "a parameter",
+            _ => "not a function",
+        };
+        let message = match kind {
+            Some(_) => format!("this is {what}, not a function"),
+            None => "only functions can be called".to_owned(),
+        };
+        self.diagnostics.push(
+            Diagnostic::error(message)
+                .with_code(codes::NOT_CALLABLE)
+                .with_primary(callee.span, "cannot be called")
+                .with_note("functions are not values in Pinguer v0.1: only a function's name can be called"),
+        );
     }
 
     /// The type of the value that a symbol denotes, when a name is used as

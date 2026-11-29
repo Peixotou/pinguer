@@ -186,6 +186,10 @@ define_codes! {
     INVALID_OPERAND = 4006, "prefix operator not defined for its operand type";
     /// An `as` conversion between types it does not convert.
     INVALID_CONVERSION = 4007, "conversion not allowed";
+    /// A call of something that is not a function.
+    NOT_CALLABLE = 4008, "only functions can be called";
+    /// A call with more or fewer arguments than the function has parameters.
+    WRONG_ARGUMENT_COUNT = 4009, "wrong number of arguments";
 }
 
 #[cfg(test)]
