@@ -95,6 +95,46 @@ impl<'a> Analyzer<'a> {
         ty
     }
 
+    /// A prefix operator: `-` applies to signed integers and floating-point
+    /// numbers, `~` to integers and `!` to `bool` (TYPE_SYSTEM.md §6). The
+    /// result has the operand's type.
+    pub(crate) fn unary(
+        &mut self,
+        op: ast::UnaryOp,
+        operand: &'a ast::Expr,
+        expected: Option<Type>,
+        span: Span,
+    ) -> Type {
+        let operand_expected = match op {
+            ast::UnaryOp::Neg | ast::UnaryOp::BitNot => expected,
+            ast::UnaryOp::Not => Some(Type::Bool),
+        };
+        let ty = self.expr(operand, operand_expected);
+        let valid = match op {
+            ast::UnaryOp::Neg => ty.is_signed() || ty.is_float(),
+            ast::UnaryOp::BitNot => ty.is_integer(),
+            ast::UnaryOp::Not => ty == Type::Bool,
+        };
+        if ty == Type::Error || valid {
+            return ty;
+        }
+        self.invalid_operand(op, span, ty);
+        Type::Error
+    }
+
+    /// Reports a prefix operator, at the start of `span`, applied to `ty`.
+    pub(crate) fn invalid_operand(&mut self, op: ast::UnaryOp, span: Span, ty: Type) {
+        let operator = Span::new(span.file, span.start, span.start + 1);
+        self.diagnostics.push(
+            Diagnostic::error(format!(
+                "operator `{}` cannot be applied to `{ty}`",
+                op.as_str()
+            ))
+            .with_code(codes::INVALID_OPERAND)
+            .with_primary(operator, format!("not defined for `{ty}`")),
+        );
+    }
+
     fn invalid_operands(&mut self, op: ast::BinaryOp, span: Span, ty: Type) {
         self.diagnostics.push(
             Diagnostic::error(format!(

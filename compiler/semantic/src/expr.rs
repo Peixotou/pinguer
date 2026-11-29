@@ -32,10 +32,7 @@ impl<'a> Analyzer<'a> {
             {
                 self.negative_literal(operand, expected, expr.span)
             }
-            ast::ExprKind::Unary { operand, .. } => {
-                self.expr(operand, None);
-                Type::Error
-            }
+            ast::ExprKind::Unary { op, operand } => self.unary(*op, operand, expected, expr.span),
             ast::ExprKind::Binary { first, rest } => self.binary(first, rest, expected),
             ast::ExprKind::Cast { operand, ty } => {
                 self.expr(operand, None);
@@ -123,7 +120,13 @@ impl<'a> Analyzer<'a> {
         let ast::ExprKind::Literal(literal) = &operand.kind else {
             return Type::Error;
         };
-        let ty = self.literal(literal, expected, span, true);
+        let ty = if literal_type(literal, expected).is_signed() {
+            self.literal(literal, expected, span, true)
+        } else {
+            let ty = literal_type(literal, expected);
+            self.invalid_operand(ast::UnaryOp::Neg, span, ty);
+            Type::Error
+        };
         self.types[operand.id.index()] = Some(ty);
         ty
     }

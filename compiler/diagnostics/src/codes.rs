@@ -181,6 +181,9 @@ define_codes! {
     FLOAT_LITERAL_OUT_OF_RANGE = 4004, "floating-point literal out of range";
     /// A binary operator applied to operands of a type it is not defined for.
     INVALID_OPERANDS = 4005, "operator not defined for its operand type";
+    /// A prefix operator applied to an operand of a type it is not defined
+    /// for, such as `-` on an unsigned integer.
+    INVALID_OPERAND = 4006, "prefix operator not defined for its operand type";
 }
 
 #[cfg(test)]

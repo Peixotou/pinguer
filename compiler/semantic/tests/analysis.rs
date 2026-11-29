@@ -357,6 +357,74 @@ mod arithmetic {
     }
 }
 
+mod unary {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    fn body(text: &str) -> Checked {
+        check(&format!(
+            "func f(a: u8, x: int, y: f64, b: bool) {{\n{text}\n}}"
+        ))
+    }
+
+    #[test]
+    fn prefix_operators_apply_to_their_types() {
+        for (text, ty) in [
+            ("-x", Type::I64),
+            ("-y", Type::F64),
+            ("~x", Type::I64),
+            ("~a", Type::U8),
+            ("!b", Type::Bool),
+            ("!!b", Type::Bool),
+            ("- -x", Type::I64),
+        ] {
+            let checked = body(&format!("    let r = {text}"));
+            assert!(checked.codes.is_empty(), "{text}: {:?}", checked.messages);
+            assert_eq!(checked.type_of_symbol("r"), ty, "{text}");
+        }
+    }
+
+    #[test]
+    fn prefix_operators_do_not_apply_to_other_types() {
+        for (text, op, ty) in [
+            ("-a", "-", "u8"),
+            ("-b", "-", "bool"),
+            ("~y", "~", "f64"),
+            ("~b", "~", "bool"),
+            ("!x", "!", "i64"),
+            ("!1", "!", "i64"),
+            ("-'c'", "-", "char"),
+        ] {
+            let checked = body(&format!("    let r = {text}"));
+            assert_eq!(checked.codes, ["P4006"], "{text}");
+            assert_eq!(
+                checked.messages,
+                [format!("operator `{op}` cannot be applied to `{ty}`")]
+            );
+            assert_eq!(checked.labelled, [op], "{text}");
+        }
+    }
+
+    #[test]
+    fn an_unsigned_negative_literal_is_a_negation_of_an_unsigned_value() {
+        for text in ["let r: u8 = -1", "let r: u64 = -0"] {
+            let checked = body(&format!("    {text}"));
+            assert_eq!(checked.codes, ["P4006"], "{text}");
+        }
+    }
+
+    #[test]
+    fn the_operand_takes_the_expected_type() {
+        let checked = body("    let r: i8 = -(5)\n    let s: u16 = ~0\n    let t: f32 = -1.5");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.type_of_symbol("s"), Type::U16);
+        assert_eq!(checked.type_of_symbol("t"), Type::F32);
+        // Only `-` directly before a literal forms a negative literal.
+        let checked = body("    let r: i8 = -(128)");
+        assert_eq!(checked.codes, ["P4002"]);
+    }
+}
+
 mod literals {
     use super::*;
 
@@ -398,9 +466,8 @@ mod literals {
             let past: u128 = min.parse::<u128>().unwrap() + 1;
             assert_eq!(binding(ty, &format!("-{past}")), ["P4002"], "{ty} -{past}");
         }
-        let checked = check("func f() {\n    let x = -9223372036854775808\n    let y: u8 = -1\n}");
-        assert_eq!(checked.codes, ["P4002"]);
-        assert_eq!(checked.labelled, ["-1"]);
+        let checked = check("func f() {\n    let x = -9223372036854775808\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
     }
 
     #[test]
