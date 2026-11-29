@@ -7,6 +7,7 @@
 
 mod body;
 mod collect;
+mod constant;
 mod entry;
 mod expr;
 mod ops;
@@ -91,6 +92,7 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
     };
     analyzer.collect(file);
     analyzer.signatures(file);
+    analyzer.constants(file);
     analyzer.bodies(file);
     let entry = analyzer.entry(file);
     Analysis {

@@ -214,6 +214,9 @@ define_codes! {
     MISSING_RETURN = 4016, "function can end without returning a value";
     /// A `main` function with parameters or a return type other than `()`.
     INVALID_MAIN_SIGNATURE = 4017, "`main` with parameters or a return value";
+    /// A constant whose value depends on itself, directly or through other
+    /// constants.
+    CONSTANT_CYCLE = 4018, "constant defined in terms of itself";
 }
 
 #[cfg(test)]

@@ -7,11 +7,19 @@ use crate::{Analyzer, Type};
 
 impl Analyzer<'_> {
     /// Resolves the parameter and return types of every function, so that
-    /// calls can be checked wherever the function is declared.
+    /// calls can be checked wherever the function is declared, and the
+    /// annotations of top-level constants.
     pub(crate) fn signatures(&mut self, file: &ast::File) {
         for item in &file.items {
-            let ast::ItemKind::Func(func) = &item.kind else {
-                continue;
+            let func = match &item.kind {
+                ast::ItemKind::Func(func) => func,
+                ast::ItemKind::Const(binding) => {
+                    if let Some(ty) = &binding.ty {
+                        self.ty(ty);
+                    }
+                    continue;
+                }
+                ast::ItemKind::Import(_) | ast::ItemKind::Error => continue,
             };
             let params: Box<[Type]> = func.params.iter().map(|p| self.ty(&p.ty)).collect();
             let ret = func.ret.as_ref().map_or(Type::Unit, |ret| self.ty(ret));

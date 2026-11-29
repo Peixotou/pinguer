@@ -157,19 +157,31 @@ impl<'a> Analyzer<'a> {
     /// annotated one, or else that of its initializer (TYPE_SYSTEM.md §5).
     fn local_binding(&mut self, binding: &'a ast::Binding, node: ast::NodeId) {
         let annotated = binding.ty.as_ref().map(|ty| self.ty(ty));
-        let value = self.expr(&binding.value, annotated);
-        if let (Some(expected), Some(annotation)) = (annotated, &binding.ty) {
-            let reason = (annotation.span, "expected because of this annotation");
-            self.require(expected, value, binding.value.span, Some(reason));
-        }
+        let ty = self.initializer(binding, annotated);
         let kind = match binding.kind {
             ast::BindingKind::Let => SymbolKind::Let,
             ast::BindingKind::Var => SymbolKind::Var,
             ast::BindingKind::Const => SymbolKind::Const,
         };
         let id = self.add_symbol(&binding.name, kind, node);
-        self.symbols[id.index()].ty = annotated.unwrap_or(value);
+        self.symbols[id.index()].ty = ty;
         self.declare_local(&binding.name, id);
+    }
+
+    /// Checks the initializer of a binding whose annotation, if it has one,
+    /// denotes `annotated`, and returns the binding's type: the annotated
+    /// one, or else that of the initializer (TYPE_SYSTEM.md §5).
+    pub(crate) fn initializer(
+        &mut self,
+        binding: &'a ast::Binding,
+        annotated: Option<Type>,
+    ) -> Type {
+        let value = self.expr(&binding.value, annotated);
+        if let (Some(expected), Some(annotation)) = (annotated, &binding.ty) {
+            let reason = (annotation.span, "expected because of this annotation");
+            self.require(expected, value, binding.value.span, Some(reason));
+        }
+        annotated.unwrap_or(value)
     }
 
     /// `x = e` or `x op= e` (TYPE_SYSTEM.md §6.5). The value is checked

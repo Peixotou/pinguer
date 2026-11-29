@@ -1807,3 +1807,133 @@ func main(a: int) {
         assert_eq!(main.index(), checked.symbol("main", 0));
     }
 }
+
+mod constants {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    #[test]
+    fn constants_have_their_annotated_or_inferred_types() {
+        let checked = check(
+            "const A = 1\nconst B: u8 = 2\nconst C = 1.5\nconst D = true\nconst E = 'x'\nconst F = \"s\"\nconst G: f32 = 2.5",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let types: Vec<Type> = ["A", "B", "C", "D", "E", "F", "G"]
+            .iter()
+            .map(|name| checked.type_of_symbol(name))
+            .collect();
+        assert_eq!(
+            types,
+            [
+                Type::I64,
+                Type::U8,
+                Type::F64,
+                Type::Bool,
+                Type::Char,
+                Type::String,
+                Type::F32
+            ]
+        );
+    }
+
+    #[test]
+    fn a_constant_may_refer_to_a_later_one() {
+        let checked = check("const A = B + 1\nconst B: u8 = 2");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.type_of_symbol("A"), Type::U8);
+    }
+
+    #[test]
+    fn the_example_of_the_specification_is_valid() {
+        let checked =
+            check("const KIB = 1024\nconst MIB = KIB * 1024\nconst LIMIT: u32 = 10 * MIB as u32");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.type_of_symbol("MIB"), Type::I64);
+        assert_eq!(checked.type_of_symbol("LIMIT"), Type::U32);
+    }
+
+    #[test]
+    fn an_annotation_checks_the_initializer() {
+        for (text, code) in [
+            ("const A: bool = 1", "P4001"),
+            ("const A: u8 = 300", "P4002"),
+            ("const A: Unknown = 1", "P3003"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, [code], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn functions_see_the_types_of_constants_declared_anywhere() {
+        let checked = check("func f() -> u16 {\n    return N\n}\nconst N: u16 = 3");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let checked = check("func f() -> bool {\n    return N\n}\nconst N = 1");
+        assert_eq!(checked.codes, ["P4001"]);
+        assert_eq!(checked.messages, ["expected `bool`, found `i64`"]);
+    }
+
+    #[test]
+    fn a_constant_defined_in_terms_of_itself_is_reported() {
+        let checked = check("const A = A + 1");
+        assert_eq!(checked.codes, ["P4018"]);
+        assert_eq!(
+            checked.messages,
+            ["constant `A` is defined in terms of itself"]
+        );
+        // At the declaration, and at the reference.
+        assert_eq!(checked.labelled, ["A"]);
+        assert_eq!(checked.secondary, [vec!["A".to_owned()]]);
+        assert_eq!(checked.type_of_symbol("A"), Type::Error);
+    }
+
+    #[test]
+    fn a_cycle_is_reported_once_at_its_first_constant() {
+        let checked = check("const B = C\nconst A = 1\nconst C = D * 2\nconst D: int = B");
+        assert_eq!(checked.codes, ["P4018"]);
+        assert_eq!(
+            checked.messages,
+            ["constant `B` is defined in terms of itself"]
+        );
+        assert_eq!(checked.secondary, [vec!["C".to_owned()]]);
+        for name in ["B", "C", "D"] {
+            assert_eq!(checked.type_of_symbol(name), Type::Error, "{name}");
+        }
+        assert_eq!(checked.type_of_symbol("A"), Type::I64);
+    }
+
+    #[test]
+    fn uses_of_a_cycle_are_not_reported_again() {
+        let checked = check(
+            "const A = B\nconst B = A\nconst C = A + 1\nfunc main() {\n    let x: bool = C\n}",
+        );
+        assert_eq!(checked.codes, ["P4018"]);
+    }
+
+    #[test]
+    fn errors_in_the_initializers_of_a_cycle_are_still_reported() {
+        let checked = check("const A = B * (1 + true)\nconst B = A");
+        assert_eq!(checked.codes, ["P4018", "P4005"]);
+    }
+
+    #[test]
+    fn a_long_chain_of_constants_needs_no_recursion() {
+        const COUNT: usize = 50_000;
+        let mut text = String::new();
+        for i in 0..COUNT {
+            text.push_str(&format!("const C{i} = C{} + 1\n", i + 1));
+        }
+        text.push_str(&format!("const C{COUNT}: u32 = 0\n"));
+        let checked = check(&text);
+        assert!(checked.codes.is_empty(), "{:?}", &checked.messages[..1]);
+        assert_eq!(checked.type_of_symbol("C0"), Type::U32);
+
+        // The same chain closed into one cycle is reported once.
+        let mut text = String::new();
+        for i in 0..COUNT {
+            text.push_str(&format!("const C{i} = C{}\n", (i + 1) % COUNT));
+        }
+        let checked = check(&text);
+        assert_eq!(checked.codes, ["P4018"]);
+    }
+}
