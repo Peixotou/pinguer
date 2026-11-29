@@ -19,9 +19,25 @@ struct Checked {
     secondary: Vec<Vec<String>>,
 }
 
+/// Analyses `text` as [`check_program`] does, appending a `main` function
+/// unless the text declares one: tests of anything but the entry point need
+/// one to be free of other diagnostics. Appending keeps the node IDs, spans
+/// and symbols of `text` unchanged.
+fn check(text: &str) -> Checked {
+    if text.contains("func main") {
+        check_program(text)
+    } else {
+        check_program(&format!(
+            "{text}
+func main() {{
+}}"
+        ))
+    }
+}
+
 /// Lexes, parses and analyses `text`, which must be free of lexical and
 /// syntax errors.
-fn check(text: &str) -> Checked {
+fn check_program(text: &str) -> Checked {
     let mut map = SourceMap::new();
     let file = map.add("test.pgr", text).unwrap();
     let mut diagnostics = Diagnostics::new();
@@ -731,7 +747,7 @@ mod conversions {
     #[test]
     fn rejected_conversions_explain_why() {
         let mut map = SourceMap::new();
-        let text = "func f(x: int, b: bool, s: string) {\n    let c = x as char\n    let i = b as int\n    let t = s as int\n    let d = 'c' as f64\n}";
+        let text = "func f(x: int, b: bool, s: string) {\n    let c = x as char\n    let i = b as int\n    let t = s as int\n    let d = 'c' as f64\n}\nfunc main() {\n}";
         let file = map.add("t.pgr", text).unwrap();
         let mut diagnostics = Diagnostics::new();
         let tokens = pinguer_lexer::tokenize(file, text, &mut diagnostics);
@@ -1460,7 +1476,7 @@ mod signatures {
     #[test]
     fn names_of_pending_and_planned_types_get_a_note() {
         let mut map = SourceMap::new();
-        let text = "func f(a: void, b: float, c: i128) {\n}";
+        let text = "func f(a: void, b: float, c: i128) {\n}\nfunc main() {\n}";
         let file = map.add("t.pgr", text).unwrap();
         let mut diagnostics = Diagnostics::new();
         let tokens = pinguer_lexer::tokenize(file, text, &mut diagnostics);
@@ -1591,7 +1607,12 @@ mod duplicates {
     fn each_duplicate_is_reported_and_still_becomes_a_symbol() {
         let checked = check("const X = 1\nconst X = 2\nconst X = 3");
         assert_eq!(checked.codes, ["P3001", "P3001"]);
-        assert_eq!(checked.analysis.symbols().len(), 3);
+        let x = checked
+            .analysis
+            .symbols()
+            .iter()
+            .filter(|s| &*s.name == "X");
+        assert_eq!(x.count(), 3);
     }
 
     #[test]
@@ -1645,7 +1666,8 @@ mod collection {
             [
                 ("A", SymbolKind::Const),
                 ("f", SymbolKind::Function),
-                ("B", SymbolKind::Const)
+                ("B", SymbolKind::Const),
+                ("main", SymbolKind::Function)
             ]
         );
     }
@@ -1661,5 +1683,127 @@ mod collection {
         let x = &checked.analysis.symbols()[1];
         assert_eq!(&*x.name, "X");
         assert_eq!(x.span.range(), 19..20);
+    }
+}
+
+mod entry {
+    use super::*;
+
+    #[test]
+    fn a_program_needs_a_main_function() {
+        for text in [
+            "",
+            "func f() {
+}
+",
+            "// main
+const X = 1",
+        ] {
+            let checked = check_program(text);
+            assert_eq!(checked.codes, ["P3009"], "{text:?}");
+            assert_eq!(checked.messages, ["no `main` function"]);
+            // Reported at the end of the file.
+            assert_eq!(checked.labelled, [""]);
+            assert_eq!(checked.analysis.entry(), None);
+        }
+    }
+
+    #[test]
+    fn main_must_be_a_function() {
+        let checked = check_program("const main = 1");
+        assert_eq!(checked.codes, ["P3009"]);
+        assert_eq!(checked.messages, ["`main` must be a function"]);
+        assert_eq!(checked.labelled, ["main"]);
+        assert_eq!(checked.analysis.entry(), None);
+    }
+
+    #[test]
+    fn an_unknown_module_named_main_is_not_reported_again() {
+        let checked = check_program("import std.main");
+        assert_eq!(checked.codes, ["P3002"]);
+    }
+
+    #[test]
+    fn main_cannot_have_parameters() {
+        let checked = check_program(
+            "func main(a: int, b: bool) {
+}",
+        );
+        assert_eq!(checked.codes, ["P4017"]);
+        assert_eq!(checked.messages, ["`main` cannot have parameters"]);
+        assert_eq!(checked.labelled, ["a: int, b: bool"]);
+        assert_eq!(checked.analysis.entry(), None);
+    }
+
+    #[test]
+    fn main_cannot_return_a_value() {
+        let checked = check_program(
+            "func main() -> int {
+    return 0
+}",
+        );
+        assert_eq!(checked.codes, ["P4017"]);
+        assert_eq!(checked.messages, ["`main` cannot return a value"]);
+        assert_eq!(checked.labelled, ["int"]);
+        assert_eq!(checked.analysis.entry(), None);
+    }
+
+    #[test]
+    fn each_problem_of_the_signature_is_reported() {
+        let checked = check_program(
+            "func main(x: u8) -> bool {
+    return true
+}",
+        );
+        assert_eq!(checked.codes, ["P4017", "P4017"]);
+        assert_eq!(checked.labelled, ["x: u8", "bool"]);
+    }
+
+    #[test]
+    fn main_may_write_the_unit_return_type() {
+        let checked = check_program(
+            "func main() -> () {
+}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert!(checked.analysis.entry().is_some());
+    }
+
+    #[test]
+    fn an_unknown_return_type_is_not_reported_again() {
+        let checked = check_program(
+            "func main() -> Unknown {
+}",
+        );
+        assert_eq!(checked.codes, ["P3003"]);
+        assert_eq!(checked.analysis.entry(), None);
+    }
+
+    #[test]
+    fn the_entry_point_is_the_function_main() {
+        let checked = check_program(
+            "func f() {
+}
+func main() {
+}
+const X = 1",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let main = checked.analysis.entry().unwrap();
+        assert_eq!(main.index(), checked.symbol("main", 0));
+        assert_eq!(checked.analysis.symbol(main).kind, SymbolKind::Function);
+    }
+
+    #[test]
+    fn the_first_of_duplicate_mains_is_the_entry_point() {
+        let checked = check_program(
+            "func main() {
+}
+func main(a: int) {
+}",
+        );
+        assert_eq!(checked.codes, ["P3001"]);
+        let main = checked.analysis.entry().unwrap();
+        assert_eq!(main.index(), checked.symbol("main", 0));
     }
 }

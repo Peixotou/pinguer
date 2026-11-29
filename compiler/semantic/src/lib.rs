@@ -7,6 +7,7 @@
 
 mod body;
 mod collect;
+mod entry;
 mod expr;
 mod ops;
 mod scope;
@@ -30,6 +31,8 @@ pub struct Analysis {
     symbol_of: Vec<Option<SymbolId>>,
     /// The type of each expression and type node, indexed by node ID.
     types: Vec<Option<Type>>,
+    /// The function `main`, when it is a valid entry point.
+    entry: Option<SymbolId>,
 }
 
 impl Analysis {
@@ -61,6 +64,13 @@ impl Analysis {
     pub fn type_of(&self, node: ast::NodeId) -> Option<Type> {
         self.types.get(node.index()).copied().flatten()
     }
+
+    /// Returns the function `main` when the program has a valid entry point
+    /// (LANGUAGE_SPECIFICATION.md §3).
+    #[must_use]
+    pub fn entry(&self) -> Option<SymbolId> {
+        self.entry
+    }
 }
 
 /// Analyses `file`, reporting problems to `diagnostics`. The analysis is
@@ -82,10 +92,12 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
     analyzer.collect(file);
     analyzer.signatures(file);
     analyzer.bodies(file);
+    let entry = analyzer.entry(file);
     Analysis {
         symbols: analyzer.symbols,
         symbol_of: analyzer.symbol_of,
         types: analyzer.types,
+        entry,
     }
 }
 

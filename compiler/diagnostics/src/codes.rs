@@ -173,6 +173,8 @@ define_codes! {
     MODULE_AS_VALUE = 3007, "module used as a value";
     /// A function name used as a value instead of being called.
     FUNCTION_AS_VALUE = 3008, "function used as a value";
+    /// A program without a function named `main`.
+    MISSING_MAIN = 3009, "program without a `main` function";
 
     /// An expression whose type is not the one its context requires.
     TYPE_MISMATCH = 4001, "mismatched types";
@@ -210,6 +212,8 @@ define_codes! {
     /// A function with a return type whose body can complete without a
     /// `return`.
     MISSING_RETURN = 4016, "function can end without returning a value";
+    /// A `main` function with parameters or a return type other than `()`.
+    INVALID_MAIN_SIGNATURE = 4017, "`main` with parameters or a return value";
 }
 
 #[cfg(test)]
