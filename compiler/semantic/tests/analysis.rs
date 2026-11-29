@@ -59,6 +59,63 @@ fn check(text: &str) -> Checked {
     }
 }
 
+mod imports {
+    use super::*;
+    use pinguer_semantic::Module;
+
+    #[test]
+    fn std_io_is_available_under_its_last_component() {
+        let checked = check("import std.io");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let io = &checked.analysis.symbols()[0];
+        assert_eq!(&*io.name, "io");
+        assert_eq!(io.kind, SymbolKind::Module(Some(Module::Io)));
+    }
+
+    #[test]
+    fn other_modules_do_not_exist() {
+        for (text, path) in [
+            ("import std", "std"),
+            ("import io", "io"),
+            ("import std.fs", "std.fs"),
+            ("import std.io.file", "std.io.file"),
+            ("import core.io", "core.io"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P3002"], "{text}");
+            assert_eq!(checked.messages, [format!("unknown module `{path}`")]);
+            assert_eq!(checked.labelled, [path]);
+            assert_eq!(checked.analysis.symbols()[0].kind, SymbolKind::Module(None));
+        }
+    }
+
+    #[test]
+    fn a_module_imported_twice_is_reported_once() {
+        let checked = check("import std.io\nimport std.io");
+        assert_eq!(checked.codes, ["P3001"]);
+        assert_eq!(checked.messages, ["`std.io` is imported more than once"]);
+        assert_eq!(checked.secondary, [vec!["io".to_owned()]]);
+    }
+
+    #[test]
+    fn a_module_name_may_not_also_name_a_declaration() {
+        for text in [
+            "import std.io\nfunc io() {\n}",
+            "const io = 1\nimport std.io",
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P3001"], "{text}");
+            assert_eq!(checked.messages, ["`io` is declared more than once"]);
+        }
+    }
+
+    #[test]
+    fn an_unknown_module_is_not_also_reported_as_a_name_conflict() {
+        let checked = check("import std.io\nimport net.io");
+        assert_eq!(checked.codes, ["P3002"]);
+    }
+}
+
 mod duplicates {
     use super::*;
 

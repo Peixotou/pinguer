@@ -159,6 +159,8 @@ define_codes! {
 
     /// A name declared twice in the same scope.
     DUPLICATE_DECLARATION = 3001, "name declared more than once in the same scope";
+    /// An import of a module that the standard library does not have.
+    UNKNOWN_MODULE = 3002, "unknown module";
 }
 
 #[cfg(test)]

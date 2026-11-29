@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use pinguer_ast as ast;
 use pinguer_diagnostics::Diagnostics;
 
-pub use symbol::{Symbol, SymbolId, SymbolKind};
+pub use symbol::{Module, Symbol, SymbolId, SymbolKind};
 pub use ty::Type;
 
 /// The result of analysing one file.

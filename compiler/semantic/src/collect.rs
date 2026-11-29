@@ -4,12 +4,12 @@ use pinguer_ast as ast;
 use pinguer_diagnostics::{Diagnostic, codes};
 use pinguer_source::Span;
 
-use crate::{Analyzer, SymbolKind};
+use crate::{Analyzer, Module, SymbolKind};
 
 impl<'a> Analyzer<'a> {
-    /// Declares every top-level function and constant, so that they are
-    /// visible throughout the file whatever their order
-    /// (LANGUAGE_SPECIFICATION.md §5.1).
+    /// Declares every top-level function, constant and imported module, so
+    /// that they are visible throughout the file whatever their order
+    /// (LANGUAGE_SPECIFICATION.md §5.1, MODULE_SYSTEM.md §1).
     pub(crate) fn collect(&mut self, file: &'a ast::File) {
         for item in &file.items {
             match &item.kind {
@@ -19,9 +19,59 @@ impl<'a> Analyzer<'a> {
                 ast::ItemKind::Const(binding) => {
                     self.declare_top(&binding.name, SymbolKind::Const, item.id);
                 }
-                ast::ItemKind::Import(_) | ast::ItemKind::Error => {}
+                ast::ItemKind::Import(import) => self.import(import, item.id),
+                ast::ItemKind::Error => {}
             }
         }
+    }
+
+    /// `import a.b.c` makes the module available as `c` in the whole file.
+    /// Only the modules of the standard library exist in v0.1.
+    fn import(&mut self, import: &'a ast::Import, node: ast::NodeId) {
+        let path: Vec<&str> = import.path.iter().map(|name| &*name.name).collect();
+        let module = Module::from_path(&path);
+        let (Some(first), Some(last)) = (import.path.first(), import.path.last()) else {
+            return;
+        };
+        let path_span = first.span.to(last.span);
+        let kind = SymbolKind::Module(module);
+        let Some(&previous) = self.top.get(&*last.name) else {
+            if module.is_none() {
+                self.unknown_module(&path, path_span);
+            }
+            let id = self.add_symbol(last, kind, node);
+            self.top.insert(&last.name, id);
+            return;
+        };
+        // A name conflict of an unknown module would only repeat that it is
+        // unknown.
+        let previous = &self.symbols[previous.index()];
+        match module {
+            None => self.unknown_module(&path, path_span),
+            Some(_) if previous.kind == kind => {
+                let previous = previous.span;
+                self.diagnostics.push(
+                    Diagnostic::error(format!("`{}` is imported more than once", path.join(".")))
+                        .with_code(codes::DUPLICATE_DECLARATION)
+                        .with_primary(path_span, "imported again here")
+                        .with_secondary(previous, "first imported here"),
+                );
+            }
+            Some(_) => {
+                let previous = previous.span;
+                self.duplicate(last, previous);
+            }
+        }
+        self.add_symbol(last, kind, node);
+    }
+
+    fn unknown_module(&mut self, path: &[&str], span: Span) {
+        self.diagnostics.push(
+            Diagnostic::error(format!("unknown module `{}`", path.join(".")))
+                .with_code(codes::UNKNOWN_MODULE)
+                .with_primary(span, "no such module")
+                .with_note("the v0.1 standard library has one module, `std.io`"),
+        );
     }
 
     /// Declares a top-level name. A second declaration of the same name is

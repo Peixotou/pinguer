@@ -32,6 +32,27 @@ pub enum SymbolKind {
     Function,
     /// A constant declared with `const`, at the top level or in a block.
     Const,
+    /// A module made available by `import`, under the last component of its
+    /// path. `None` if the path names no module of the standard library: the
+    /// import was reported, and uses of the name are not.
+    Module(Option<Module>),
+}
+
+/// A module of the v0.1 standard library (STANDARD_LIBRARY.md §2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Module {
+    /// `std.io`
+    Io,
+}
+
+impl Module {
+    /// Returns the module that an import path names.
+    pub(crate) fn from_path(path: &[&str]) -> Option<Module> {
+        match path {
+            ["std", "io"] => Some(Module::Io),
+            _ => None,
+        }
+    }
 }
 
 /// A declared entity.
