@@ -425,6 +425,62 @@ mod unary {
     }
 }
 
+mod bitwise {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    fn body(text: &str) -> Checked {
+        check(&format!(
+            "func f(a: u8, x: int, y: f64, b: bool) {{\n{text}\n}}"
+        ))
+    }
+
+    #[test]
+    fn bitwise_operators_apply_to_integers() {
+        for op in ["&", "|", "^"] {
+            for (operands, ty) in [
+                ("a, a", Type::U8),
+                ("x, x", Type::I64),
+                ("a, 0xF0", Type::U8),
+                ("0xF0, a", Type::U8),
+            ] {
+                let (l, r) = operands.split_once(", ").unwrap();
+                let checked = body(&format!("    let r = {l} {op} {r}"));
+                assert!(
+                    checked.codes.is_empty(),
+                    "{op} {operands}: {:?}",
+                    checked.messages
+                );
+                assert_eq!(checked.type_of_symbol("r"), ty);
+            }
+        }
+        // Literals take the expected type.
+        let checked = body("    let r: u16 = 1 | 2 & 3");
+        assert!(checked.types().iter().all(|&ty| ty == Some(Type::U16)));
+    }
+
+    #[test]
+    fn bitwise_operators_do_not_apply_to_bool_or_floats() {
+        for (text, op, ty) in [
+            ("b & b", "&", "bool"),
+            ("b | true", "|", "bool"),
+            ("y ^ y", "^", "f64"),
+        ] {
+            let checked = body(&format!("    let r = {text}"));
+            assert_eq!(checked.codes, ["P4005"], "{text}");
+            assert_eq!(
+                checked.messages,
+                [format!("operator `{op}` cannot be applied to `{ty}`")]
+            );
+        }
+    }
+
+    #[test]
+    fn a_literal_must_fit_the_other_operand() {
+        assert_eq!(body("    let r = a & 0x100").codes, ["P4002"]);
+    }
+}
+
 mod literals {
     use super::*;
 

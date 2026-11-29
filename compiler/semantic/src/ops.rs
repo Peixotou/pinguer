@@ -11,6 +11,8 @@ use crate::{Analyzer, Type};
 enum Level {
     /// `*` `/` `%` `+` `-`: numeric operands of one type, which is the result.
     Arithmetic,
+    /// `&` `^` `|`: integer operands of one type, which is the result.
+    Bitwise,
     /// Every other level, typed by later rules.
     Other,
 }
@@ -20,6 +22,7 @@ impl Level {
         use ast::BinaryOp as B;
         match op {
             B::Mul | B::Div | B::Rem | B::Add | B::Sub => Level::Arithmetic,
+            B::BitAnd | B::BitXor | B::BitOr => Level::Bitwise,
             _ => Level::Other,
         }
     }
@@ -28,6 +31,8 @@ impl Level {
     fn accepts(self, ty: Type) -> bool {
         match self {
             Level::Arithmetic => ty.is_integer() || ty.is_float(),
+            // Not `bool`: logical operators are `&&`, `||` and `!`.
+            Level::Bitwise => ty.is_integer(),
             Level::Other => false,
         }
     }
@@ -35,7 +40,7 @@ impl Level {
     /// Returns `true` if an operand type is the result type, so that the
     /// chain's expected type is also its operands' expected type.
     fn passes_expectation(self) -> bool {
-        self == Level::Arithmetic
+        matches!(self, Level::Arithmetic | Level::Bitwise)
     }
 }
 
