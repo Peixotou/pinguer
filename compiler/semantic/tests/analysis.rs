@@ -360,6 +360,87 @@ mod signatures {
     }
 }
 
+mod members {
+    use super::*;
+    use pinguer_semantic::Builtin;
+
+    /// The symbol kind that each member access in `text` resolved to.
+    fn members(checked: &Checked) -> Vec<Option<SymbolKind>> {
+        expressions(&checked.tree)
+            .into_iter()
+            .filter(|e| matches!(e.kind, pinguer_ast::ExprKind::Member { .. }))
+            .map(|e| {
+                checked
+                    .analysis
+                    .symbol_of(e.id)
+                    .map(|id| checked.analysis.symbol(id).kind)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn print_and_println_are_members_of_std_io() {
+        let checked = check(
+            "import std.io\nfunc f() {\n    io.print(1)\n    io.println(2)\n    io.println(3)\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(
+            members(&checked),
+            [
+                Some(SymbolKind::Builtin(Builtin::Print)),
+                Some(SymbolKind::Builtin(Builtin::Println)),
+                Some(SymbolKind::Builtin(Builtin::Println))
+            ]
+        );
+        // One symbol per function, without a declaring node.
+        let builtins: Vec<_> = checked
+            .analysis
+            .symbols()
+            .iter()
+            .filter(|s| matches!(s.kind, SymbolKind::Builtin(_)))
+            .collect();
+        assert_eq!(builtins.len(), 2);
+        assert!(builtins.iter().all(|s| s.node.is_none()));
+    }
+
+    #[test]
+    fn other_members_of_std_io_do_not_exist() {
+        let checked = check("import std.io\nfunc f() {\n    io.write(1)\n}");
+        assert_eq!(checked.codes, ["P3005"]);
+        assert_eq!(checked.labelled, ["write"]);
+        assert_eq!(checked.messages, ["module `std.io` has no member `write`"]);
+    }
+
+    #[test]
+    fn member_access_needs_a_module() {
+        for (text, base) in [
+            ("func f(a: int) {\n    a.b()\n}", "a"),
+            ("func f() {\n    f.g()\n}", "f"),
+            ("const C = 1\nfunc f() {\n    C.x()\n}", "C"),
+            ("func f() {\n    (1).x()\n}", "(1)"),
+            (
+                "import std.io\nfunc f() {\n    io.println.x()\n}",
+                "io.println",
+            ),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P3006"], "{text:?}");
+            assert_eq!(checked.labelled, [base], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn members_of_reported_names_are_not_reported_again() {
+        for (text, code) in [
+            ("func f() {\n    missing.x()\n}", "P3004"),
+            ("import std.fs\nfunc f() {\n    fs.read()\n}", "P3002"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, [code], "{text:?}");
+        }
+    }
+}
+
 mod duplicates {
     use super::*;
 
@@ -449,7 +530,7 @@ mod collection {
         for item in &checked.tree.items {
             let id = checked.analysis.symbol_of(item.id).unwrap();
             let symbol = checked.analysis.symbol(id);
-            assert_eq!(symbol.node, item.id);
+            assert_eq!(symbol.node, Some(item.id));
         }
         let x = &checked.analysis.symbols()[1];
         assert_eq!(&*x.name, "X");

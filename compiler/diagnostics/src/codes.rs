@@ -165,6 +165,10 @@ define_codes! {
     UNKNOWN_TYPE = 3003, "unknown type";
     /// A name that no visible declaration declares.
     UNDEFINED_NAME = 3004, "undefined name";
+    /// A member that the module does not have.
+    UNKNOWN_MEMBER = 3005, "unknown module member";
+    /// `.` applied to something other than a module name.
+    NOT_A_MODULE = 3006, "member access on something that is not a module";
 }
 
 #[cfg(test)]

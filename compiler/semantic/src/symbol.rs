@@ -44,6 +44,29 @@ pub enum SymbolKind {
     /// path. `None` if the path names no module of the standard library: the
     /// import was reported, and uses of the name are not.
     Module(Option<Module>),
+    /// A function of a standard library module.
+    Builtin(Builtin),
+}
+
+/// A function of the v0.1 standard library (STANDARD_LIBRARY.md §2). The
+/// compiler implements it: it accepts one argument of any printable type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Builtin {
+    /// `io.print`
+    Print,
+    /// `io.println`
+    Println,
+}
+
+impl Builtin {
+    /// Returns the member of `module` called `name`.
+    pub(crate) fn member(module: Module, name: &str) -> Option<Builtin> {
+        match (module, name) {
+            (Module::Io, "print") => Some(Builtin::Print),
+            (Module::Io, "println") => Some(Builtin::Println),
+            _ => None,
+        }
+    }
 }
 
 /// A module of the v0.1 standard library (STANDARD_LIBRARY.md §2).
@@ -54,6 +77,21 @@ pub enum Module {
 }
 
 impl Module {
+    /// Returns the path of the module, as an import writes it.
+    #[must_use]
+    pub fn path(self) -> &'static str {
+        match self {
+            Module::Io => "std.io",
+        }
+    }
+
+    /// Describes the members of the module, for diagnostics.
+    pub(crate) fn members(self) -> &'static str {
+        match self {
+            Module::Io => "the functions `print` and `println`",
+        }
+    }
+
     /// Returns the module that an import path names.
     pub(crate) fn from_path(path: &[&str]) -> Option<Module> {
         match path {
@@ -77,6 +115,7 @@ pub struct Symbol {
     pub params: Box<[Type]>,
     /// The span of the name in the declaration.
     pub span: Span,
-    /// The declaring node.
-    pub node: NodeId,
+    /// The declaring node; `None` for the functions of a module, which the
+    /// standard library declares.
+    pub node: Option<NodeId>,
 }

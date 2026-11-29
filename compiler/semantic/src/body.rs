@@ -3,7 +3,7 @@
 use pinguer_ast as ast;
 use pinguer_diagnostics::{Diagnostic, codes};
 
-use crate::{Analyzer, SymbolId, SymbolKind, Type};
+use crate::{Analyzer, Builtin, SymbolId, SymbolKind, Type};
 
 impl<'a> Analyzer<'a> {
     /// Analyses the body of every function.
@@ -124,8 +124,64 @@ impl<'a> Analyzer<'a> {
                     self.expr(arg);
                 }
             }
-            ast::ExprKind::Member { base, .. } => self.expr(base),
+            ast::ExprKind::Member { base, name } => self.member(expr.id, base, name),
         }
+    }
+
+    /// `MemberSuffix = "." , IDENT`, which v0.1 allows only on the name of
+    /// an imported module (GRAMMAR.ebnf): resolves the member to the
+    /// standard library function it names.
+    fn member(&mut self, node: ast::NodeId, base: &'a ast::Expr, name: &ast::Ident) {
+        let ast::ExprKind::Name(base_name) = &base.kind else {
+            self.expr(base);
+            if base.kind != ast::ExprKind::Error {
+                self.not_a_module(base);
+            }
+            return;
+        };
+        // An undefined name has been reported.
+        let Some(id) = self.resolve(base_name) else {
+            return;
+        };
+        self.symbol_of[base.id.index()] = Some(id);
+        let SymbolKind::Module(module) = self.symbols[id.index()].kind else {
+            self.not_a_module(base);
+            return;
+        };
+        // An unknown module has been reported.
+        let Some(module) = module else {
+            return;
+        };
+        if let Some(builtin) = Builtin::member(module, &name.name) {
+            let builtin = self.builtin(builtin, id);
+            self.symbol_of[node.index()] = Some(builtin);
+        } else {
+            self.diagnostics.push(
+                Diagnostic::error(format!(
+                    "module `{}` has no member `{}`",
+                    module.path(),
+                    name.name
+                ))
+                .with_code(codes::UNKNOWN_MEMBER)
+                .with_primary(name.span, "not in this module")
+                .with_note(format!(
+                    "`{}` has {}",
+                    module.path(),
+                    module.members()
+                )),
+            );
+        }
+    }
+
+    fn not_a_module(&mut self, base: &ast::Expr) {
+        self.diagnostics.push(
+            Diagnostic::error("member access on something that is not a module")
+                .with_code(codes::NOT_A_MODULE)
+                .with_primary(base.span, "not a module")
+                .with_note(
+                    "in Pinguer v0.1, `.` applies only to imported modules, as in `io.println`",
+                ),
+        );
     }
 
     /// Resolves a name in the value namespace: the innermost local binding,

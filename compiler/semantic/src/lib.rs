@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use pinguer_ast as ast;
 use pinguer_diagnostics::Diagnostics;
 
-pub use symbol::{Module, Symbol, SymbolId, SymbolKind};
+pub use symbol::{Builtin, Module, Symbol, SymbolId, SymbolKind};
 pub use ty::Type;
 
 /// The result of analysing one file.
@@ -73,6 +73,7 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         types: vec![None; nodes],
         top: HashMap::new(),
         locals: scope::Locals::default(),
+        builtins: [None; 2],
     };
     analyzer.collect(file);
     analyzer.signatures(file);
@@ -94,6 +95,8 @@ struct Analyzer<'a> {
     top: HashMap<&'a str, SymbolId>,
     /// The local bindings visible in the function being analysed.
     locals: scope::Locals<'a>,
+    /// The symbols of the standard library functions used so far.
+    builtins: [Option<SymbolId>; 2],
 }
 
 impl Analyzer<'_> {
@@ -111,9 +114,34 @@ impl Analyzer<'_> {
             ty,
             params: Box::new([]),
             span: name.span,
-            node,
+            node: Some(node),
         });
         self.symbol_of[node.index()] = Some(id);
+        id
+    }
+
+    /// Returns the symbol of a standard library function, declared on first
+    /// use at the span of the import that made its module available.
+    fn builtin(&mut self, builtin: Builtin, module: SymbolId) -> SymbolId {
+        let slot = builtin as usize;
+        if let Some(id) = self.builtins[slot] {
+            return id;
+        }
+        let id = SymbolId::new(self.symbols.len());
+        let name = match builtin {
+            Builtin::Print => "print",
+            Builtin::Println => "println",
+        };
+        let span = self.symbols[module.index()].span;
+        self.symbols.push(Symbol {
+            name: name.into(),
+            kind: SymbolKind::Builtin(builtin),
+            ty: Type::Unit,
+            params: Box::new([]),
+            span,
+            node: None,
+        });
+        self.builtins[slot] = Some(id);
         id
     }
 }
