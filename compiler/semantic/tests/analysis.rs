@@ -59,6 +59,181 @@ fn check(text: &str) -> Checked {
     }
 }
 
+/// Every expression of `file`, in pre-order.
+fn expressions(file: &pinguer_ast::File) -> Vec<&pinguer_ast::Expr> {
+    use pinguer_ast::{ExprKind, ItemKind, StmtKind};
+    fn expr<'a>(e: &'a pinguer_ast::Expr, out: &mut Vec<&'a pinguer_ast::Expr>) {
+        out.push(e);
+        match &e.kind {
+            ExprKind::Paren(inner)
+            | ExprKind::Unary { operand: inner, .. }
+            | ExprKind::Cast { operand: inner, .. }
+            | ExprKind::Member { base: inner, .. } => expr(inner, out),
+            ExprKind::Binary { first, rest } => {
+                expr(first, out);
+                rest.iter().for_each(|pair| expr(&pair.operand, out));
+            }
+            ExprKind::Call { callee, args } => {
+                expr(callee, out);
+                args.iter().for_each(|arg| expr(arg, out));
+            }
+            ExprKind::Literal(_) | ExprKind::Name(_) | ExprKind::Error => {}
+        }
+    }
+    fn block<'a>(b: &'a pinguer_ast::Block, out: &mut Vec<&'a pinguer_ast::Expr>) {
+        for stmt in &b.stmts {
+            match &stmt.kind {
+                StmtKind::Binding(binding) => expr(&binding.value, out),
+                StmtKind::Assign { value, .. } | StmtKind::Expr(value) => expr(value, out),
+                StmtKind::Return(value) => value.iter().for_each(|v| expr(v, out)),
+                StmtKind::If(if_stmt) => {
+                    for branch in &if_stmt.branches {
+                        expr(&branch.cond, out);
+                        block(&branch.block, out);
+                    }
+                    if let Some(b) = &if_stmt.else_block {
+                        block(b, out);
+                    }
+                }
+                StmtKind::While { cond, body } => {
+                    expr(cond, out);
+                    block(body, out);
+                }
+                StmtKind::Block(b) => block(b, out),
+                StmtKind::Break | StmtKind::Continue | StmtKind::Error => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for item in &file.items {
+        match &item.kind {
+            ItemKind::Func(func) => block(&func.body, &mut out),
+            ItemKind::Const(binding) => expr(&binding.value, &mut out),
+            ItemKind::Import(_) | ItemKind::Error => {}
+        }
+    }
+    out
+}
+
+impl Checked {
+    /// Each name expression, in pre-order, with the index of the symbol it
+    /// resolved to.
+    fn references(&self) -> Vec<(String, Option<usize>)> {
+        expressions(&self.tree)
+            .into_iter()
+            .filter_map(|e| match &e.kind {
+                pinguer_ast::ExprKind::Name(name) => Some((
+                    name.name.to_string(),
+                    self.analysis.symbol_of(e.id).map(|id| id.index()),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The index of the `n`-th symbol named `name`, counting from 0.
+    fn symbol(&self, name: &str, n: usize) -> usize {
+        self.analysis
+            .symbols()
+            .iter()
+            .enumerate()
+            .filter(|(_, symbol)| &*symbol.name == name)
+            .nth(n)
+            .unwrap_or_else(|| panic!("no symbol {name} #{n}"))
+            .0
+    }
+}
+
+mod names {
+    use super::*;
+
+    fn refs(names: &[(&str, usize)], checked: &Checked) -> Vec<(String, Option<usize>)> {
+        names
+            .iter()
+            .map(|&(name, n)| (name.to_owned(), Some(checked.symbol(name, n))))
+            .collect()
+    }
+
+    #[test]
+    fn parameters_and_local_bindings_are_resolved() {
+        let checked = check(
+            "func f(a: int) {\n    let b = a\n    var c = b\n    g(c, a)\n}\nfunc g(x: int, y: int) {\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let expected = refs(
+            &[("a", 0), ("b", 0), ("g", 0), ("c", 0), ("a", 0)],
+            &checked,
+        );
+        assert_eq!(checked.references(), expected);
+        let kinds: Vec<SymbolKind> = ["a", "b", "c"]
+            .iter()
+            .map(|name| checked.analysis.symbols()[checked.symbol(name, 0)].kind)
+            .collect();
+        assert_eq!(kinds, [SymbolKind::Param, SymbolKind::Let, SymbolKind::Var]);
+    }
+
+    #[test]
+    fn top_level_names_are_visible_before_their_declaration() {
+        let checked = check(
+            "func f() {\n    g()\n    f()\n    let x = LIMIT\n}\nfunc g() {\n}\nconst LIMIT = 1",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let expected = refs(&[("g", 0), ("f", 0), ("LIMIT", 0)], &checked);
+        assert_eq!(checked.references(), expected);
+    }
+
+    #[test]
+    fn undefined_names_are_reported() {
+        let checked =
+            check("func f() {\n    let a = missing + other\n    nothing()\n    gone = 1\n}");
+        assert_eq!(checked.codes, ["P3004"; 4]);
+        assert_eq!(checked.labelled, ["missing", "other", "nothing", "gone"]);
+        assert_eq!(checked.messages[0], "undefined name `missing`");
+    }
+
+    #[test]
+    fn a_binding_is_not_visible_in_its_own_initializer() {
+        let checked = check("func f() {\n    let x = x\n}");
+        assert_eq!(checked.codes, ["P3004"]);
+        // An outer declaration of the same name is what it refers to.
+        let checked = check("const x = 1\nfunc f() {\n    let x = x\n    let y = x\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.references(), refs(&[("x", 0), ("x", 1)], &checked));
+    }
+
+    #[test]
+    fn inner_blocks_may_shadow_and_their_bindings_end_with_them() {
+        let text = "func f() {\n    let x = 1\n    {\n        let x = 2\n        let y = x\n    }\n    let z = x\n    if true {\n        let w = 1\n    }\n    while true {\n        let v = w\n    }\n}";
+        let checked = check(text);
+        assert_eq!(checked.codes, ["P3004"]);
+        assert_eq!(checked.labelled, ["w"]);
+        let refs = checked.references();
+        assert_eq!(refs[0], ("x".to_owned(), Some(checked.symbol("x", 1))));
+        assert_eq!(refs[1], ("x".to_owned(), Some(checked.symbol("x", 0))));
+    }
+
+    #[test]
+    fn locals_hide_top_level_names() {
+        let checked = check("func f() {\n    let f = 1\n    let g = f\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let local = checked.symbol("f", 1);
+        assert_eq!(checked.references(), [("f".to_owned(), Some(local))]);
+    }
+
+    #[test]
+    fn assignment_targets_are_resolved() {
+        let checked = check("func f() {\n    var x = 1\n    x = 2\n}");
+        let pinguer_ast::ItemKind::Func(func) = &checked.tree.items[0].kind else {
+            unreachable!()
+        };
+        let assign = &func.body.stmts[1];
+        assert_eq!(
+            checked.analysis.symbol_of(assign.id).map(|id| id.index()),
+            Some(checked.symbol("x", 0))
+        );
+    }
+}
+
 mod imports {
     use super::*;
     use pinguer_semantic::Module;

@@ -34,6 +34,12 @@ pub enum SymbolKind {
     Function,
     /// A constant declared with `const`, at the top level or in a block.
     Const,
+    /// An immutable local binding declared with `let`.
+    Let,
+    /// A mutable local binding declared with `var`.
+    Var,
+    /// A function parameter, an immutable binding.
+    Param,
     /// A module made available by `import`, under the last component of its
     /// path. `None` if the path names no module of the standard library: the
     /// import was reported, and uses of the name are not.

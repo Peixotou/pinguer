@@ -163,6 +163,8 @@ define_codes! {
     UNKNOWN_MODULE = 3002, "unknown module";
     /// A type name that denotes no type.
     UNKNOWN_TYPE = 3003, "unknown type";
+    /// A name that no visible declaration declares.
+    UNDEFINED_NAME = 3004, "undefined name";
 }
 
 #[cfg(test)]

@@ -5,7 +5,9 @@
 //! IDs of the syntax tree, which it does not modify (ADR-0031 in
 //! `docs/adr/`).
 
+mod body;
 mod collect;
+mod scope;
 mod signature;
 mod symbol;
 mod ty;
@@ -70,9 +72,11 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         symbol_of: vec![None; nodes],
         types: vec![None; nodes],
         top: HashMap::new(),
+        locals: scope::Locals::default(),
     };
     analyzer.collect(file);
     analyzer.signatures(file);
+    analyzer.bodies(file);
     Analysis {
         symbols: analyzer.symbols,
         symbol_of: analyzer.symbol_of,
@@ -88,6 +92,8 @@ struct Analyzer<'a> {
     types: Vec<Option<Type>>,
     /// The top-level names: functions, constants and modules.
     top: HashMap<&'a str, SymbolId>,
+    /// The local bindings visible in the function being analysed.
+    locals: scope::Locals<'a>,
 }
 
 impl Analyzer<'_> {
