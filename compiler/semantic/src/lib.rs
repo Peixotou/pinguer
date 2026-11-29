@@ -9,6 +9,7 @@ mod body;
 mod collect;
 mod constant;
 mod entry;
+mod eval;
 mod expr;
 mod ops;
 mod scope;
@@ -21,6 +22,7 @@ use std::collections::HashMap;
 use pinguer_ast as ast;
 use pinguer_diagnostics::Diagnostics;
 
+pub use eval::Value;
 pub use symbol::{Builtin, Module, Symbol, SymbolId, SymbolKind};
 pub use ty::Type;
 
@@ -137,6 +139,7 @@ impl Analyzer<'_> {
             kind,
             ty,
             params: Box::new([]),
+            value: None,
             span: name.span,
             node: Some(node),
         });
@@ -162,6 +165,7 @@ impl Analyzer<'_> {
             kind: SymbolKind::Builtin(builtin),
             ty: Type::Unit,
             params: Box::new([]),
+            value: None,
             span,
             node: None,
         });

@@ -127,7 +127,13 @@ impl<'a> Analyzer<'a> {
                 .map(|ty| self.types[ty.id.index()].unwrap_or(Type::Error));
             let ty = self.initializer(binding, annotated);
             self.require_constant(&binding.value);
-            self.symbols[constant.symbol.index()].ty = if cyclic { Type::Error } else { ty };
+            let symbol = constant.symbol.index();
+            if cyclic {
+                self.symbols[symbol].ty = Type::Error;
+            } else {
+                self.symbols[symbol].ty = ty;
+                self.symbols[symbol].value = self.constant_value(binding, ty);
+            }
         }
     }
 

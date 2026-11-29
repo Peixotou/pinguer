@@ -168,6 +168,9 @@ impl<'a> Analyzer<'a> {
         };
         let id = self.add_symbol(&binding.name, kind, node);
         self.symbols[id.index()].ty = ty;
+        if kind == SymbolKind::Const {
+            self.symbols[id.index()].value = self.constant_value(binding, ty);
+        }
         self.declare_local(&binding.name, id);
     }
 

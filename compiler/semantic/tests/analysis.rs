@@ -2010,3 +2010,138 @@ mod constant_expressions {
         assert!(checked.codes.is_empty(), "{:?}", checked.messages);
     }
 }
+
+mod evaluation {
+    use super::*;
+    use pinguer_semantic::Value;
+
+    impl Checked {
+        /// The value of the first symbol named `name`.
+        fn value(&self, name: &str) -> Option<Value> {
+            self.analysis.symbols()[self.symbol(name, 0)].value.clone()
+        }
+    }
+
+    #[test]
+    fn integer_constants_are_evaluated() {
+        let checked = check(
+            "const A = 1 + 2 * 3\nconst B: u8 = 255\nconst C = -7 / 2\nconst D = -7 % 2\nconst E = 7 % -2\nconst F: i8 = -128\nconst G = A * A - 1\nconst H = -(A - 10)",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        for (name, value) in [
+            ("A", 7),
+            ("B", 255),
+            ("C", -3),
+            ("D", -1),
+            ("E", 1),
+            ("F", -128),
+            ("G", 48),
+            ("H", 3),
+        ] {
+            assert_eq!(checked.value(name), Some(Value::Int(value)), "{name}");
+        }
+    }
+
+    #[test]
+    fn other_literals_are_values() {
+        let checked = check("const A = true\nconst B = 'p'\nconst C = \"pinguer\"");
+        assert_eq!(checked.value("A"), Some(Value::Bool(true)));
+        assert_eq!(checked.value("B"), Some(Value::Char('p')));
+        assert_eq!(checked.value("C"), Some(Value::String("pinguer".into())));
+    }
+
+    #[test]
+    fn values_flow_between_constants_in_any_order() {
+        let checked = check("const A = B + 1\nconst B = C * 2\nconst C: u16 = 20");
+        assert_eq!(checked.value("A"), Some(Value::Int(41)));
+        let checked = check("const KIB = 1024\nconst MIB = KIB * 1024");
+        assert_eq!(checked.value("MIB"), Some(Value::Int(1_048_576)));
+    }
+
+    #[test]
+    fn local_constants_are_evaluated() {
+        let checked = check("const A = 6\nfunc main() {\n    const c = A * 7\n    let d = c\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.value("c"), Some(Value::Int(42)));
+        // Only constants have values.
+        assert_eq!(checked.value("d"), None);
+    }
+
+    #[test]
+    fn overflow_is_reported_at_the_operator() {
+        for (text, operator) in [
+            ("const A: i8 = 127 + 1", "+"),
+            ("const A: u8 = 0 - 1", "-"),
+            ("const A = 9223372036854775807 + 1", "+"),
+            ("const A = -9223372036854775807 - 2", "-"),
+            ("const A: i32 = 65536 * 65536", "*"),
+            // Beyond the range of `i128` as well.
+            (
+                "const A: u64 = 18446744073709551615 * 18446744073709551615",
+                "*",
+            ),
+            ("const A: i8 = -128 / -1", "/"),
+            ("const A: i8 = -128 % -1", "%"),
+            ("const M: i8 = -128\nconst A = -M", "-"),
+            ("func main() {\n    const c: u8 = 200 + 100\n}", "+"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P4020"], "{text:?}");
+            assert_eq!(checked.labelled, [operator], "{text:?}");
+            if text.contains("const A") {
+                assert_eq!(checked.value("A"), None, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn overflow_messages_show_the_operation() {
+        let checked = check("const A: i8 = 100 + 28");
+        assert_eq!(checked.messages, ["integer overflow in `100 + 28`"]);
+        let checked = check("const M: i8 = -128\nconst A = -M");
+        assert_eq!(
+            checked.messages,
+            ["integer overflow in the negation of `-128`"]
+        );
+    }
+
+    #[test]
+    fn division_by_zero_is_reported_at_the_operator() {
+        for (text, operator, message) in [
+            ("const A = 1 / 0", "/", "division by zero"),
+            ("const A = 1 % (2 - 2)", "%", "remainder by zero"),
+            ("const Z: u8 = 0\nconst A = 5 / Z", "/", "division by zero"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P4021"], "{text:?}");
+            assert_eq!(checked.labelled, [operator], "{text:?}");
+            assert_eq!(checked.messages, [message], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn evaluation_stops_at_the_first_trap() {
+        let checked = check("const A = 1 / 0 + 1 / 0");
+        assert_eq!(checked.codes, ["P4021"]);
+        // A constant that traps has no value, and its uses are not reported.
+        let checked = check("const A: i8 = 100 + 100\nconst B = A + 1\nconst C = B * 100");
+        assert_eq!(checked.codes, ["P4020"]);
+        assert_eq!(checked.value("B"), None);
+        assert_eq!(checked.value("C"), None);
+    }
+
+    #[test]
+    fn erroneous_initializers_have_no_value() {
+        for text in [
+            "const A: bool = 1",
+            "func f() -> int {\n    return 1\n}\nconst A = 1 + f()",
+            "const A = missing + 1",
+            "const A = A + 1",
+            "const X: i32 = 1\nconst Y: i64 = 2\nconst A = X + Y",
+        ] {
+            let checked = check(text);
+            assert!(!checked.codes.is_empty(), "{text:?}");
+            assert_eq!(checked.value("A"), None, "{text:?}");
+        }
+    }
+}

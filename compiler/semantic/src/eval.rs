@@ -1,0 +1,217 @@
+//! Constant evaluation (ADR-0033).
+
+use pinguer_ast as ast;
+use pinguer_diagnostics::{Diagnostic, codes};
+use pinguer_source::Span;
+
+use crate::{Analyzer, SymbolKind, Type};
+
+/// The value of a constant expression.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    /// A `bool`.
+    Bool(bool),
+    /// An integer, within the range of the type of its expression.
+    Int(i128),
+    /// An `f32`.
+    F32(f32),
+    /// An `f64`.
+    F64(f64),
+    /// A `char`.
+    Char(char),
+    /// A `string`.
+    String(Box<str>),
+}
+
+impl Analyzer<'_> {
+    /// Evaluates the initializer of a constant of type `ty`. There is no
+    /// value if the initializer does not have that type, which has been
+    /// reported.
+    pub(crate) fn constant_value(&mut self, binding: &ast::Binding, ty: Type) -> Option<Value> {
+        if self.types[binding.value.id.index()] != Some(ty) {
+            return None;
+        }
+        self.eval(&binding.value)
+    }
+
+    /// Evaluates a typed expression with the run-time semantics of its
+    /// operations, and reports the first operation that traps. Evaluation
+    /// stops there, as it would at run time. Returns `None` if the
+    /// expression traps, has an error or is not constant.
+    fn eval(&mut self, expr: &ast::Expr) -> Option<Value> {
+        let ty = self.types[expr.id.index()].filter(|&ty| ty != Type::Error)?;
+        match &expr.kind {
+            ast::ExprKind::Literal(literal) => literal_value(literal, ty, false),
+            ast::ExprKind::Name(_) => {
+                let symbol = &self.symbols[self.symbol_of[expr.id.index()]?.index()];
+                if symbol.kind == SymbolKind::Const {
+                    symbol.value.clone()
+                } else {
+                    None
+                }
+            }
+            ast::ExprKind::Paren(inner) => self.eval(inner),
+            ast::ExprKind::Unary { op, operand } => {
+                if let (ast::UnaryOp::Neg, ast::ExprKind::Literal(literal)) = (op, &operand.kind)
+                    && matches!(literal, ast::Literal::Int { .. })
+                {
+                    return literal_value(literal, ty, true);
+                }
+                let value = self.eval(operand)?;
+                let operator = Span::new(expr.span.file, expr.span.start, expr.span.start + 1);
+                self.unary_value(*op, value, ty, operator)
+            }
+            ast::ExprKind::Binary { first, rest } => self.chain(first, rest),
+            ast::ExprKind::Cast { .. }
+            | ast::ExprKind::Call { .. }
+            | ast::ExprKind::Member { .. }
+            | ast::ExprKind::Error => None,
+        }
+    }
+
+    /// A chain of operators of one precedence level, folded from the left
+    /// (ADR-0028). Every operand has the operand type, or the chain has an
+    /// error that has been reported.
+    fn chain(&mut self, first: &ast::Expr, rest: &[ast::BinaryOperand]) -> Option<Value> {
+        let ty = self.types[first.id.index()]?;
+        if rest
+            .iter()
+            .any(|pair| self.types[pair.operand.id.index()] != Some(ty))
+        {
+            return None;
+        }
+        let mut value = self.eval(first)?;
+        for pair in rest {
+            let right = self.eval(&pair.operand)?;
+            value = self.binary_value(pair.op, value, right, ty, pair.op_span)?;
+        }
+        Some(value)
+    }
+
+    fn unary_value(
+        &mut self,
+        op: ast::UnaryOp,
+        value: Value,
+        ty: Type,
+        operator: Span,
+    ) -> Option<Value> {
+        match (op, value) {
+            (ast::UnaryOp::Neg, Value::Int(a)) => {
+                let result = -a;
+                if fits(result, ty) {
+                    return Some(Value::Int(result));
+                }
+                self.overflow(format!("the negation of `{a}`"), ty, operator, None);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Applies a binary operator to the values of two operands of type
+    /// `ty`, reporting a trap at `operator`.
+    fn binary_value(
+        &mut self,
+        op: ast::BinaryOp,
+        left: Value,
+        right: Value,
+        ty: Type,
+        operator: Span,
+    ) -> Option<Value> {
+        match (left, right) {
+            (Value::Int(a), Value::Int(b)) => self.integer(op, a, b, ty, operator),
+            _ => None,
+        }
+    }
+
+    /// An integer operation, checked against the range of `ty`
+    /// (TYPE_SYSTEM.md §6.1). The operands are values of a type of at most
+    /// 64 bits, so only a product can exceed the range of `i128`.
+    fn integer(
+        &mut self,
+        op: ast::BinaryOp,
+        a: i128,
+        b: i128,
+        ty: Type,
+        operator: Span,
+    ) -> Option<Value> {
+        use ast::BinaryOp as B;
+        let mut note = None;
+        let result = match op {
+            B::Add => a.checked_add(b),
+            B::Sub => a.checked_sub(b),
+            B::Mul => a.checked_mul(b),
+            B::Div | B::Rem if b == 0 => {
+                let what = if op == B::Div {
+                    "division"
+                } else {
+                    "remainder"
+                };
+                self.diagnostics.push(
+                    Diagnostic::error(format!("{what} by zero"))
+                        .with_code(codes::DIVISION_BY_ZERO)
+                        .with_primary(operator, format!("`{a} {} 0` traps", op.as_str())),
+                );
+                return None;
+            }
+            // The signed minimum divided by -1 is one more than the maximum;
+            // `%` traps in the same case (TYPE_SYSTEM.md §6.1).
+            B::Div | B::Rem if b == -1 && ty.range().is_some_and(|(min, _)| a == min) => {
+                if op == B::Rem {
+                    note = Some("`%` traps where `/` overflows");
+                }
+                None
+            }
+            // Truncated toward zero; the remainder has the sign of the
+            // dividend.
+            B::Div => a.checked_div(b),
+            B::Rem => a.checked_rem(b),
+            _ => return None,
+        };
+        match result.filter(|&value| fits(value, ty)) {
+            Some(value) => Some(Value::Int(value)),
+            None => {
+                let operation = format!("`{a} {} {b}`", op.as_str());
+                self.overflow(operation, ty, operator, note);
+                None
+            }
+        }
+    }
+
+    fn overflow(&mut self, operation: String, ty: Type, operator: Span, note: Option<&str>) {
+        let (min, max) = ty.range().unwrap_or_default();
+        let mut diagnostic = Diagnostic::error(format!("integer overflow in {operation}"))
+            .with_code(codes::ARITHMETIC_OVERFLOW)
+            .with_primary(operator, format!("overflows `{ty}`"))
+            .with_note(format!("`{ty}` holds values from {min} to {max}"));
+        if let Some(note) = note {
+            diagnostic = diagnostic.with_note(note);
+        }
+        self.diagnostics.push(diagnostic);
+    }
+}
+
+/// The value of a literal of type `ty`, negated if `negative`. An integer
+/// literal out of range has been reported and has no value.
+fn literal_value(literal: &ast::Literal, ty: Type, negative: bool) -> Option<Value> {
+    Some(match literal {
+        ast::Literal::Int { value, .. } => {
+            let value = i128::try_from(value.as_ref()?.get()).ok()?;
+            let value = if negative { -value } else { value };
+            if !fits(value, ty) {
+                return None;
+            }
+            Value::Int(value)
+        }
+        ast::Literal::Float(_) => return None,
+        ast::Literal::String(text) => Value::String(text.clone()),
+        ast::Literal::Char(c) => Value::Char(*c),
+        ast::Literal::Bool(b) => Value::Bool(*b),
+    })
+}
+
+/// Returns `true` if `value` is in the range of the integer type `ty`.
+fn fits(value: i128, ty: Type) -> bool {
+    ty.range()
+        .is_some_and(|(min, max)| min <= value && value <= max)
+}

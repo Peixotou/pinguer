@@ -220,6 +220,11 @@ define_codes! {
     /// A call, or a reference to a binding that is not a constant, in the
     /// initializer of a constant.
     NOT_CONSTANT = 4019, "constant initializer that is not a constant expression";
+    /// An integer operation of constant operands whose result is outside
+    /// the range of its type.
+    ARITHMETIC_OVERFLOW = 4020, "integer overflow at compile time";
+    /// An integer division or remainder of constant operands by zero.
+    DIVISION_BY_ZERO = 4021, "integer division by zero at compile time";
 }
 
 #[cfg(test)]
