@@ -229,6 +229,84 @@ mod inference {
     }
 }
 
+mod literals {
+    use super::*;
+
+    /// Checks `let x: <ty> = <value>` and returns the codes.
+    fn binding(ty: &str, value: &str) -> Vec<String> {
+        check(&format!("func f() {{\n    let x: {ty} = {value}\n}}")).codes
+    }
+
+    #[test]
+    fn integer_literals_fit_their_type_up_to_its_maximum() {
+        for (ty, max) in [
+            ("i8", "127"),
+            ("i16", "32767"),
+            ("i32", "2147483647"),
+            ("i64", "9223372036854775807"),
+            ("int", "9223372036854775807"),
+            ("u8", "255"),
+            ("u16", "65535"),
+            ("u32", "4294967295"),
+            ("u64", "18446744073709551615"),
+        ] {
+            assert!(binding(ty, max).is_empty(), "{ty} {max}");
+            assert!(binding(ty, "0").is_empty(), "{ty} 0");
+            let past: u128 = max.parse::<u128>().unwrap() + 1;
+            assert_eq!(binding(ty, &past.to_string()), ["P4002"], "{ty} {past}");
+        }
+    }
+
+    #[test]
+    fn every_base_is_checked_by_value() {
+        assert!(binding("u8", "0xFF").is_empty());
+        assert!(binding("u8", "0b1111_1111").is_empty());
+        assert!(binding("u8", "0o377").is_empty());
+        assert_eq!(binding("u8", "0x100"), ["P4002"]);
+        assert!(binding("u32", "1_000_000").is_empty());
+    }
+
+    #[test]
+    fn without_context_an_integer_literal_must_fit_int() {
+        let checked = check("func f() {\n    let x = 9223372036854775808\n}");
+        assert_eq!(checked.codes, ["P4002"]);
+        assert_eq!(checked.messages, ["integer literal out of range for `i64`"]);
+        let checked = check("func f() {\n    let x = 1234567890123456789012345678901234567890\n}");
+        assert_eq!(checked.codes, ["P4002"]);
+    }
+
+    #[test]
+    fn integer_and_floating_point_literals_do_not_convert() {
+        let checked = check("func f() {\n    let a: f64 = 1\n    let b: i32 = 1.5\n}");
+        assert_eq!(checked.codes, ["P4003", "P4003"]);
+        assert_eq!(
+            checked.messages,
+            [
+                "an integer literal cannot have type `f64`",
+                "a floating-point literal cannot have type `i32`"
+            ]
+        );
+        assert_eq!(checked.labelled, ["1", "1.5"]);
+    }
+
+    #[test]
+    fn an_initializer_of_another_type_is_a_mismatch() {
+        let checked = check(
+            "func f() {\n    let a: string = 1\n    let b: bool = 'c'\n    let c: char = \"c\"\n}",
+        );
+        assert_eq!(checked.codes, ["P4001"; 3]);
+        assert_eq!(checked.messages[0], "expected `string`, found `i64`");
+        assert_eq!(checked.labelled, ["1", "'c'", "\"c\""]);
+        assert_eq!(checked.secondary[0], ["string"]);
+    }
+
+    #[test]
+    fn errors_are_not_reported_again_as_mismatches() {
+        let checked = check("func f() {\n    let a: int = missing\n    let b: Point = 1\n}");
+        assert_eq!(checked.codes, ["P3004", "P3003"]);
+    }
+}
+
 mod names {
     use super::*;
 

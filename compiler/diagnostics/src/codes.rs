@@ -169,6 +169,14 @@ define_codes! {
     UNKNOWN_MEMBER = 3005, "unknown module member";
     /// `.` applied to something other than a module name.
     NOT_A_MODULE = 3006, "member access on something that is not a module";
+
+    /// An expression whose type is not the one its context requires.
+    TYPE_MISMATCH = 4001, "mismatched types";
+    /// An integer literal outside the range of its type.
+    LITERAL_OUT_OF_RANGE = 4002, "integer literal out of range";
+    /// An integer literal where a floating-point type is expected, or the
+    /// reverse.
+    LITERAL_KIND_MISMATCH = 4003, "literal of the wrong kind for its type";
 }
 
 #[cfg(test)]

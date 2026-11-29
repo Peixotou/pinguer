@@ -2,6 +2,7 @@
 
 use pinguer_ast as ast;
 use pinguer_diagnostics::{Diagnostic, codes};
+use pinguer_source::Span;
 
 use crate::{Analyzer, Builtin, SymbolKind, Type};
 
@@ -12,7 +13,7 @@ impl<'a> Analyzer<'a> {
     /// the consumer checks that the result is what it needs.
     pub(crate) fn expr(&mut self, expr: &'a ast::Expr, expected: Option<Type>) -> Type {
         let ty = match &expr.kind {
-            ast::ExprKind::Literal(literal) => literal_type(literal, expected),
+            ast::ExprKind::Literal(literal) => self.literal(literal, expected, expr.span),
             ast::ExprKind::Name(name) => match self.resolve(name) {
                 Some(id) => {
                     self.symbol_of[expr.id.index()] = Some(id);
@@ -52,6 +53,88 @@ impl<'a> Analyzer<'a> {
         };
         self.types[expr.id.index()] = Some(ty);
         ty
+    }
+
+    /// Types a literal: with the expected type if it is one the literal can
+    /// have, and otherwise with its default type (TYPE_SYSTEM.md §5.1). An
+    /// integer literal must fit its type and is never given a floating-point
+    /// type; a floating-point literal is never given an integer type.
+    fn literal(&mut self, literal: &ast::Literal, expected: Option<Type>, span: Span) -> Type {
+        let ty = literal_type(literal, expected);
+        match literal {
+            ast::Literal::Int { value, .. } => {
+                if let Some(float) = expected.filter(|ty| ty.is_float()) {
+                    self.wrong_literal("an integer", float, span);
+                    return Type::Error;
+                }
+                let fits = value.is_some_and(|value| {
+                    ty.range()
+                        .is_some_and(|(_, max)| i128::try_from(value.get()).is_ok_and(|v| v <= max))
+                });
+                if !fits {
+                    self.literal_out_of_range(ty, value.is_none(), span);
+                }
+            }
+            ast::Literal::Float(_) => {
+                if let Some(integer) = expected.filter(|ty| ty.is_integer()) {
+                    self.wrong_literal("a floating-point", integer, span);
+                    return Type::Error;
+                }
+            }
+            ast::Literal::String(_) | ast::Literal::Char(_) | ast::Literal::Bool(_) => {}
+        }
+        ty
+    }
+
+    fn wrong_literal(&mut self, kind: &str, expected: Type, span: Span) {
+        let mut diagnostic =
+            Diagnostic::error(format!("{kind} literal cannot have type `{expected}`"))
+                .with_code(codes::LITERAL_KIND_MISMATCH)
+                .with_primary(span, format!("expected `{expected}`"))
+                .with_note(
+                    "there are no implicit conversions between integers and floating-point numbers",
+                );
+        if expected.is_float() {
+            diagnostic = diagnostic.with_help("write a floating-point literal, such as `1.0`");
+        }
+        self.diagnostics.push(diagnostic);
+    }
+
+    fn literal_out_of_range(&mut self, ty: Type, too_long: bool, span: Span) {
+        let note = if too_long {
+            "the literal needs more than 128 bits".to_owned()
+        } else {
+            let (min, max) = ty.range().unwrap_or_default();
+            format!("`{ty}` holds values from {min} to {max}")
+        };
+        self.diagnostics.push(
+            Diagnostic::error(format!("integer literal out of range for `{ty}`"))
+                .with_code(codes::LITERAL_OUT_OF_RANGE)
+                .with_primary(span, format!("does not fit in `{ty}`"))
+                .with_note(note),
+        );
+    }
+
+    /// Checks that an expression of type `found`, at `span`, may be used
+    /// where the type `expected` is required; `reason` points at what
+    /// requires it. Nothing is reported about the error type (ADR-0034).
+    pub(crate) fn require(
+        &mut self,
+        expected: Type,
+        found: Type,
+        span: Span,
+        reason: Option<(Span, &str)>,
+    ) {
+        if expected == found || expected == Type::Error || found == Type::Error {
+            return;
+        }
+        let mut diagnostic = Diagnostic::error(format!("expected `{expected}`, found `{found}`"))
+            .with_code(codes::TYPE_MISMATCH)
+            .with_primary(span, format!("this has type `{found}`"));
+        if let Some((span, label)) = reason {
+            diagnostic = diagnostic.with_secondary(span, label);
+        }
+        self.diagnostics.push(diagnostic);
     }
 
     /// The type of the value that a symbol denotes, when a name is used as

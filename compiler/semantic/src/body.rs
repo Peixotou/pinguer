@@ -80,6 +80,10 @@ impl<'a> Analyzer<'a> {
     fn local_binding(&mut self, binding: &'a ast::Binding, node: ast::NodeId) {
         let annotated = binding.ty.as_ref().map(|ty| self.ty(ty));
         let value = self.expr(&binding.value, annotated);
+        if let (Some(expected), Some(annotation)) = (annotated, &binding.ty) {
+            let reason = (annotation.span, "expected because of this annotation");
+            self.require(expected, value, binding.value.span, Some(reason));
+        }
         let kind = match binding.kind {
             ast::BindingKind::Let => SymbolKind::Let,
             ast::BindingKind::Var => SymbolKind::Var,
