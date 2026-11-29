@@ -197,6 +197,8 @@ define_codes! {
     /// An argument of `io.print` or `io.println` of a type that cannot be
     /// printed.
     NOT_PRINTABLE = 4010, "value cannot be printed";
+    /// An expression statement that is not a call, such as a name alone.
+    NOT_A_CALL = 4011, "expression statement that is not a call";
 }
 
 #[cfg(test)]

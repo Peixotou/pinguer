@@ -968,6 +968,39 @@ mod printing {
     }
 }
 
+mod statements {
+    use super::*;
+
+    #[test]
+    fn calls_are_statements() {
+        let checked = check(
+            "import std.io\nfunc g() -> int {\n}\nfunc main() {\n    g()\n    (g())\n    io.println(1)\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+
+    #[test]
+    fn other_expressions_are_not_statements() {
+        for text in ["x", "1", "\"s\"", "true", "(x)", "io.println"] {
+            let checked = check(&format!(
+                "import std.io\nfunc main() {{\n    let x = 1\n    {text}\n}}"
+            ));
+            let expected: &[&str] = if text == "io.println" {
+                &["P3008"]
+            } else {
+                &["P4011"]
+            };
+            assert_eq!(checked.codes, expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn reported_expressions_are_not_reported_again() {
+        let checked = check("func main() {\n    missing\n}");
+        assert_eq!(checked.codes, ["P3004"]);
+    }
+}
+
 mod literals {
     use super::*;
 

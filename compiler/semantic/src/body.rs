@@ -63,7 +63,8 @@ impl<'a> Analyzer<'a> {
                 self.expr(cond, None);
                 self.block(body);
             }
-            ast::StmtKind::Expr(expr) | ast::StmtKind::Return(Some(expr)) => {
+            ast::StmtKind::Expr(expr) => self.expr_stmt(expr),
+            ast::StmtKind::Return(Some(expr)) => {
                 self.expr(expr, None);
             }
             ast::StmtKind::Block(block) => self.block(block),
@@ -92,6 +93,26 @@ impl<'a> Analyzer<'a> {
         let id = self.add_symbol(&binding.name, kind, node);
         self.symbols[id.index()].ty = annotated.unwrap_or(value);
         self.declare_local(&binding.name, id);
+    }
+
+    /// `ExprStatement = PostfixExpr`, whose outermost operation must be a
+    /// call (LANGUAGE_SPECIFICATION.md §4): any other value would be
+    /// discarded without effect. The parser rejects operators; names,
+    /// literals and members alone are rejected here.
+    fn expr_stmt(&mut self, expr: &'a ast::Expr) {
+        let ty = self.expr(expr, None);
+        let mut outermost = expr;
+        while let ast::ExprKind::Paren(inner) = &outermost.kind {
+            outermost = inner;
+        }
+        if ty != Type::Error && !matches!(outermost.kind, ast::ExprKind::Call { .. }) {
+            self.diagnostics.push(
+                Diagnostic::error("expression cannot be used as a statement")
+                    .with_code(codes::NOT_A_CALL)
+                    .with_primary(expr.span, "its value would be discarded")
+                    .with_note("only calls can be used as expression statements"),
+            );
+        }
     }
 
     /// Declares a local binding. A name already declared in the same scope
