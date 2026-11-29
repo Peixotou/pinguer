@@ -1,9 +1,9 @@
-//! Function bodies (ADR-0031, pass 4).
+//! Function bodies (ADR-0031, pass 4): statements and scopes.
 
 use pinguer_ast as ast;
 use pinguer_diagnostics::{Diagnostic, codes};
 
-use crate::{Analyzer, Builtin, SymbolId, SymbolKind, Type};
+use crate::{Analyzer, SymbolId, SymbolKind, Type};
 
 impl<'a> Analyzer<'a> {
     /// Analyses the body of every function.
@@ -48,11 +48,11 @@ impl<'a> Analyzer<'a> {
                 if let Some(id) = self.resolve(target) {
                     self.symbol_of[stmt.id.index()] = Some(id);
                 }
-                self.expr(value);
+                self.expr(value, None);
             }
             ast::StmtKind::If(if_stmt) => {
                 for branch in &if_stmt.branches {
-                    self.expr(&branch.cond);
+                    self.expr(&branch.cond, None);
                     self.block(&branch.block);
                 }
                 if let Some(block) = &if_stmt.else_block {
@@ -60,10 +60,12 @@ impl<'a> Analyzer<'a> {
                 }
             }
             ast::StmtKind::While { cond, body } => {
-                self.expr(cond);
+                self.expr(cond, None);
                 self.block(body);
             }
-            ast::StmtKind::Expr(expr) | ast::StmtKind::Return(Some(expr)) => self.expr(expr),
+            ast::StmtKind::Expr(expr) | ast::StmtKind::Return(Some(expr)) => {
+                self.expr(expr, None);
+            }
             ast::StmtKind::Block(block) => self.block(block),
             ast::StmtKind::Return(None)
             | ast::StmtKind::Break
@@ -73,18 +75,18 @@ impl<'a> Analyzer<'a> {
     }
 
     /// A `let`, `var` or `const` statement. The binding is visible from the
-    /// end of its declaration, not in its own initializer.
+    /// end of its declaration, not in its own initializer. Its type is the
+    /// annotated one, or else that of its initializer (TYPE_SYSTEM.md §5).
     fn local_binding(&mut self, binding: &'a ast::Binding, node: ast::NodeId) {
-        if let Some(ty) = &binding.ty {
-            self.ty(ty);
-        }
-        self.expr(&binding.value);
+        let annotated = binding.ty.as_ref().map(|ty| self.ty(ty));
+        let value = self.expr(&binding.value, annotated);
         let kind = match binding.kind {
             ast::BindingKind::Let => SymbolKind::Let,
             ast::BindingKind::Var => SymbolKind::Var,
             ast::BindingKind::Const => SymbolKind::Const,
         };
         let id = self.add_symbol(&binding.name, kind, node);
+        self.symbols[id.index()].ty = annotated.unwrap_or(value);
         self.declare_local(&binding.name, id);
     }
 
@@ -97,97 +99,10 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn expr(&mut self, expr: &'a ast::Expr) {
-        match &expr.kind {
-            ast::ExprKind::Literal(_) | ast::ExprKind::Error => {}
-            ast::ExprKind::Name(name) => {
-                if let Some(id) = self.resolve(name) {
-                    self.symbol_of[expr.id.index()] = Some(id);
-                }
-            }
-            ast::ExprKind::Paren(inner) | ast::ExprKind::Unary { operand: inner, .. } => {
-                self.expr(inner);
-            }
-            ast::ExprKind::Binary { first, rest } => {
-                self.expr(first);
-                for pair in rest {
-                    self.expr(&pair.operand);
-                }
-            }
-            ast::ExprKind::Cast { operand, ty } => {
-                self.expr(operand);
-                self.ty(ty);
-            }
-            ast::ExprKind::Call { callee, args } => {
-                self.expr(callee);
-                for arg in args {
-                    self.expr(arg);
-                }
-            }
-            ast::ExprKind::Member { base, name } => self.member(expr.id, base, name),
-        }
-    }
-
-    /// `MemberSuffix = "." , IDENT`, which v0.1 allows only on the name of
-    /// an imported module (GRAMMAR.ebnf): resolves the member to the
-    /// standard library function it names.
-    fn member(&mut self, node: ast::NodeId, base: &'a ast::Expr, name: &ast::Ident) {
-        let ast::ExprKind::Name(base_name) = &base.kind else {
-            self.expr(base);
-            if base.kind != ast::ExprKind::Error {
-                self.not_a_module(base);
-            }
-            return;
-        };
-        // An undefined name has been reported.
-        let Some(id) = self.resolve(base_name) else {
-            return;
-        };
-        self.symbol_of[base.id.index()] = Some(id);
-        let SymbolKind::Module(module) = self.symbols[id.index()].kind else {
-            self.not_a_module(base);
-            return;
-        };
-        // An unknown module has been reported.
-        let Some(module) = module else {
-            return;
-        };
-        if let Some(builtin) = Builtin::member(module, &name.name) {
-            let builtin = self.builtin(builtin, id);
-            self.symbol_of[node.index()] = Some(builtin);
-        } else {
-            self.diagnostics.push(
-                Diagnostic::error(format!(
-                    "module `{}` has no member `{}`",
-                    module.path(),
-                    name.name
-                ))
-                .with_code(codes::UNKNOWN_MEMBER)
-                .with_primary(name.span, "not in this module")
-                .with_note(format!(
-                    "`{}` has {}",
-                    module.path(),
-                    module.members()
-                )),
-            );
-        }
-    }
-
-    fn not_a_module(&mut self, base: &ast::Expr) {
-        self.diagnostics.push(
-            Diagnostic::error("member access on something that is not a module")
-                .with_code(codes::NOT_A_MODULE)
-                .with_primary(base.span, "not a module")
-                .with_note(
-                    "in Pinguer v0.1, `.` applies only to imported modules, as in `io.println`",
-                ),
-        );
-    }
-
     /// Resolves a name in the value namespace: the innermost local binding,
     /// or else a top-level declaration, which is visible throughout the
     /// file. Reports a name that denotes nothing.
-    fn resolve(&mut self, name: &ast::Ident) -> Option<SymbolId> {
+    pub(crate) fn resolve(&mut self, name: &ast::Ident) -> Option<SymbolId> {
         let found = self
             .locals
             .lookup(&name.name)

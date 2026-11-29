@@ -144,6 +144,91 @@ impl Checked {
     }
 }
 
+impl Checked {
+    /// The type recorded for each expression, in pre-order.
+    fn types(&self) -> Vec<Option<pinguer_semantic::Type>> {
+        expressions(&self.tree)
+            .into_iter()
+            .map(|e| self.analysis.type_of(e.id))
+            .collect()
+    }
+
+    /// The type of the first symbol named `name`.
+    fn type_of_symbol(&self, name: &str) -> pinguer_semantic::Type {
+        self.analysis.symbols()[self.symbol(name, 0)].ty
+    }
+}
+
+mod inference {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    #[test]
+    fn literals_without_context_have_their_default_types() {
+        let checked = check(
+            "func f() {\n    let a = 1\n    let b = 1.5\n    let c = true\n    let d = 'x'\n    let e = \"s\"\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let expected = [Type::I64, Type::F64, Type::Bool, Type::Char, Type::String];
+        assert_eq!(checked.types(), expected.map(Some));
+        for (name, ty) in ["a", "b", "c", "d", "e"].iter().zip(expected) {
+            assert_eq!(checked.type_of_symbol(name), ty, "{name}");
+        }
+    }
+
+    #[test]
+    fn bindings_without_annotations_take_their_initializers_type() {
+        let checked = check(
+            "func f(p: u8) {\n    let a = p\n    var b = a\n    const c = 'c'\n    let d = c\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        for (name, ty) in [
+            ("a", Type::U8),
+            ("b", Type::U8),
+            ("c", Type::Char),
+            ("d", Type::Char),
+        ] {
+            assert_eq!(checked.type_of_symbol(name), ty, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_annotation_gives_the_binding_its_type() {
+        let checked = check("func f() {\n    let a: u16 = 1\n    let b = a\n}");
+        assert_eq!(checked.type_of_symbol("a"), Type::U16);
+        assert_eq!(checked.type_of_symbol("b"), Type::U16);
+    }
+
+    #[test]
+    fn literals_take_the_expected_type_they_can_have() {
+        let checked = check(
+            "func f() {
+    let a: u8 = 1
+    let b: f32 = 2.5
+    let c: i16 = (3)
+}",
+        );
+        assert_eq!(
+            checked.types(),
+            [Type::U8, Type::F32, Type::I16, Type::I16].map(Some)
+        );
+    }
+
+    #[test]
+    fn parentheses_have_the_type_of_their_contents() {
+        let checked = check("func f() {\n    let a = ((true))\n}");
+        assert_eq!(checked.types(), [Some(Type::Bool); 3]);
+    }
+
+    #[test]
+    fn a_reference_to_an_undefined_name_has_the_error_type() {
+        let checked = check("func f() {\n    let a = missing\n}");
+        assert_eq!(checked.codes, ["P3004"]);
+        assert_eq!(checked.types(), [Some(Type::Error)]);
+        assert_eq!(checked.type_of_symbol("a"), Type::Error);
+    }
+}
+
 mod names {
     use super::*;
 
