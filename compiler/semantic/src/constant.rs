@@ -4,7 +4,7 @@ use pinguer_ast as ast;
 use pinguer_diagnostics::{Diagnostic, codes};
 use pinguer_source::Span;
 
-use crate::{Analyzer, SymbolId, Type};
+use crate::{Analyzer, SymbolId, SymbolKind, Type};
 
 /// A top-level constant declaration.
 struct Constant<'a> {
@@ -126,7 +126,62 @@ impl<'a> Analyzer<'a> {
                 .as_ref()
                 .map(|ty| self.types[ty.id.index()].unwrap_or(Type::Error));
             let ty = self.initializer(binding, annotated);
+            self.require_constant(&binding.value);
             self.symbols[constant.symbol.index()].ty = if cyclic { Type::Error } else { ty };
+        }
+    }
+
+    /// Reports the parts of a constant initializer that are not constant
+    /// expressions (LANGUAGE_SPECIFICATION.md §5, METAPROGRAMMING.md §1):
+    /// calls, and references to bindings that are not constants. A name
+    /// that is not a value has been reported already. The walk uses an
+    /// explicit stack and follows source order.
+    pub(crate) fn require_constant(&mut self, expr: &ast::Expr) {
+        let mut stack = vec![expr];
+        while let Some(expr) = stack.pop() {
+            match &expr.kind {
+                ast::ExprKind::Call { .. } => self.diagnostics.push(
+                    Diagnostic::error("calls are not allowed in constant expressions")
+                        .with_code(codes::NOT_CONSTANT)
+                        .with_primary(expr.span, "cannot be evaluated at compile time")
+                        .with_note(
+                            "a constant expression is made of literals, constants, operators and `as`",
+                        ),
+                ),
+                ast::ExprKind::Name(name) => {
+                    let Some(id) = self.symbol_of[expr.id.index()] else {
+                        continue;
+                    };
+                    let symbol = &self.symbols[id.index()];
+                    let what = match symbol.kind {
+                        SymbolKind::Let => "an immutable `let` binding",
+                        SymbolKind::Var => "a `var` binding",
+                        SymbolKind::Param => "a parameter",
+                        _ => continue,
+                    };
+                    let declared = symbol.span;
+                    self.diagnostics.push(
+                        Diagnostic::error(format!("`{}` is not a constant", name.name))
+                            .with_code(codes::NOT_CONSTANT)
+                            .with_primary(
+                                expr.span,
+                                format!(
+                                    "`{}` is {what}, whose value is known only at run time",
+                                    name.name
+                                ),
+                            )
+                            .with_secondary(declared, "declared here"),
+                    );
+                }
+                ast::ExprKind::Paren(inner)
+                | ast::ExprKind::Unary { operand: inner, .. }
+                | ast::ExprKind::Cast { operand: inner, .. } => stack.push(inner),
+                ast::ExprKind::Binary { first, rest } => {
+                    stack.extend(rest.iter().rev().map(|pair| &pair.operand));
+                    stack.push(first);
+                }
+                ast::ExprKind::Member { .. } | ast::ExprKind::Literal(_) | ast::ExprKind::Error => {}
+            }
         }
     }
 

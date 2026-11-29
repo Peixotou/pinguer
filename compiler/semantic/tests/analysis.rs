@@ -1937,3 +1937,76 @@ mod constants {
         assert_eq!(checked.codes, ["P4018"]);
     }
 }
+
+mod constant_expressions {
+    use super::*;
+
+    #[test]
+    fn calls_are_not_constant() {
+        for (text, call) in [
+            ("func f() -> int {\n    return 1\n}\nconst A = f()", "f()"),
+            (
+                "func f() -> int {\n    return 1\n}\nconst A = 1 + f() * 2",
+                "f()",
+            ),
+            ("import std.io\nconst A = io.println(1)", "io.println(1)"),
+            // Only the outermost call is reported.
+            (
+                "func f(a: int) -> int {\n    return a\n}\nconst A = f(f(1))",
+                "f(f(1))",
+            ),
+            (
+                "func f() -> int {\n    return 1\n}\nfunc main() {\n    const c = -f()\n}",
+                "f()",
+            ),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P4019"], "{text:?}");
+            assert_eq!(checked.labelled, [call], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn bindings_that_are_not_constants_are_not_constant() {
+        for (text, name) in [
+            ("func main() {\n    let x = 1\n    const c = x + 1\n}", "x"),
+            ("func main() {\n    var v = 1\n    const c = (v)\n}", "v"),
+            ("func f(p: int) {\n    const c = p as u8\n}", "p"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P4019"], "{text:?}");
+            assert_eq!(checked.messages, [format!("`{name}` is not a constant")]);
+            assert_eq!(checked.labelled, [name]);
+            assert_eq!(checked.secondary, [vec![name.to_owned()]]);
+        }
+    }
+
+    #[test]
+    fn constants_literals_and_operators_are_constant() {
+        let checked = check(
+            "const A = 1\nfunc main() {\n    const b = A * 2\n    const c = -(b + A) as f64 > 1.5 && !false\n    let d = b\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+
+    #[test]
+    fn names_that_are_not_values_are_reported_once() {
+        for (text, code) in [
+            ("import std.io\nconst A = io.println", "P3008"),
+            ("import std.io\nconst A = io", "P3007"),
+            ("func f() {\n}\nconst A = f", "P3008"),
+            ("const A = missing", "P3004"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, [code], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn only_constant_initializers_must_be_constant() {
+        let checked = check(
+            "func f() -> int {\n    return 1\n}\nfunc main() {\n    let x = f()\n    var y = x\n    let z = y\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+}

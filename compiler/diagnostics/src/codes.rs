@@ -217,6 +217,9 @@ define_codes! {
     /// A constant whose value depends on itself, directly or through other
     /// constants.
     CONSTANT_CYCLE = 4018, "constant defined in terms of itself";
+    /// A call, or a reference to a binding that is not a constant, in the
+    /// initializer of a constant.
+    NOT_CONSTANT = 4019, "constant initializer that is not a constant expression";
 }
 
 #[cfg(test)]

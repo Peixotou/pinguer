@@ -161,7 +161,10 @@ impl<'a> Analyzer<'a> {
         let kind = match binding.kind {
             ast::BindingKind::Let => SymbolKind::Let,
             ast::BindingKind::Var => SymbolKind::Var,
-            ast::BindingKind::Const => SymbolKind::Const,
+            ast::BindingKind::Const => {
+                self.require_constant(&binding.value);
+                SymbolKind::Const
+            }
         };
         let id = self.add_symbol(&binding.name, kind, node);
         self.symbols[id.index()].ty = ty;
