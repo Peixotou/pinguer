@@ -1026,6 +1026,24 @@ mod statements {
     }
 
     #[test]
+    fn only_var_bindings_can_be_assigned() {
+        let checked = check(
+            "func g() {\n}\nconst C = 1\nfunc f(p: int) {\n    var v = 1\n    v = 2\n    let l = 1\n    l = 2\n    p = 2\n    C = 2\n    g = 2\n}",
+        );
+        assert_eq!(checked.codes, ["P4012"; 4]);
+        assert_eq!(checked.labelled, ["l", "p", "C", "g"]);
+        assert_eq!(checked.messages[0], "cannot assign to `l`");
+        assert_eq!(checked.secondary[0], ["l"]);
+    }
+
+    #[test]
+    fn a_shadowing_var_can_be_assigned() {
+        let checked =
+            check("func f() {\n    let x = 1\n    {\n        var x = 2\n        x = 3\n    }\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+
+    #[test]
     fn conditions_must_be_bool() {
         let checked = check(
             "func f(x: int, b: bool) {\n    if b {\n    } else if x < 1 {\n    }\n    while !b {\n    }\n}",

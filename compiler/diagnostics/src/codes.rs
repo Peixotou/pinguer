@@ -199,6 +199,8 @@ define_codes! {
     NOT_PRINTABLE = 4010, "value cannot be printed";
     /// An expression statement that is not a call, such as a name alone.
     NOT_A_CALL = 4011, "expression statement that is not a call";
+    /// An assignment to something other than a `var` binding.
+    ASSIGNMENT_TO_IMMUTABLE = 4012, "assignment to an immutable binding";
 }
 
 #[cfg(test)]

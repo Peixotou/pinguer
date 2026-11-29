@@ -108,6 +108,9 @@ impl<'a> Analyzer<'a> {
     ) {
         let symbol = self.resolve(target);
         self.symbol_of[node.index()] = symbol;
+        if let Some(id) = symbol {
+            self.require_mutable(target, id);
+        }
         let ty = symbol.map_or(Type::Error, |id| match self.symbols[id.index()].kind {
             SymbolKind::Let | SymbolKind::Var | SymbolKind::Param | SymbolKind::Const => {
                 self.symbols[id.index()].ty
@@ -136,6 +139,28 @@ impl<'a> Analyzer<'a> {
             value.span,
             Some((target.span, "the variable has this type")),
         );
+    }
+
+    /// Only a `var` binding can be assigned: mutability belongs to the
+    /// binding (TYPE_SYSTEM.md §4).
+    fn require_mutable(&mut self, target: &ast::Ident, id: SymbolId) {
+        let symbol = &self.symbols[id.index()];
+        let what = match symbol.kind {
+            SymbolKind::Var | SymbolKind::Module(None) => return,
+            SymbolKind::Let => "an immutable `let` binding",
+            SymbolKind::Const => "a constant",
+            SymbolKind::Param => "a parameter, which is immutable",
+            SymbolKind::Function | SymbolKind::Builtin(_) => "a function",
+            SymbolKind::Module(Some(_)) => "a module",
+        };
+        let mut diagnostic = Diagnostic::error(format!("cannot assign to `{}`", target.name))
+            .with_code(codes::ASSIGNMENT_TO_IMMUTABLE)
+            .with_primary(target.span, format!("`{}` is {what}", target.name))
+            .with_secondary(symbol.span, "declared here");
+        if symbol.kind == SymbolKind::Let {
+            diagnostic = diagnostic.with_help("declare it with `var` to make it mutable");
+        }
+        self.diagnostics.push(diagnostic);
     }
 
     /// The condition of an `if` or `while` statement, which must be `bool`:
