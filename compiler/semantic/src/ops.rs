@@ -209,6 +209,31 @@ impl<'a> Analyzer<'a> {
     }
 }
 
+/// Returns the operator that a compound assignment applies, such as `+`
+/// for `+=`; `None` for `=`.
+pub(crate) fn compound(op: ast::AssignOp) -> Option<ast::BinaryOp> {
+    use ast::{AssignOp as A, BinaryOp as B};
+    Some(match op {
+        A::Assign => return None,
+        A::Add => B::Add,
+        A::Sub => B::Sub,
+        A::Mul => B::Mul,
+        A::Div => B::Div,
+        A::Rem => B::Rem,
+        A::BitAnd => B::BitAnd,
+        A::BitOr => B::BitOr,
+        A::BitXor => B::BitXor,
+        A::Shl => B::Shl,
+        A::Shr => B::Shr,
+    })
+}
+
+/// Returns `true` if the binary operator `op` applies to operands of type
+/// `ty`.
+pub(crate) fn applies(op: ast::BinaryOp, ty: Type) -> bool {
+    Level::of(op).accepts(op, ty)
+}
+
 /// Returns `true` if `as` converts `from` to `to` (TYPE_SYSTEM.md §7).
 fn convertible(from: Type, to: Type) -> bool {
     from == to

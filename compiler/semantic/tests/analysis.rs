@@ -1001,6 +1001,31 @@ mod statements {
     }
 
     #[test]
+    fn assigned_values_have_the_variables_type() {
+        let checked =
+            check("func f(y: u16) {\n    var x: u8 = 1\n    x = 200\n    x = y\n    x = 300\n}");
+        assert_eq!(checked.codes, ["P4001", "P4002"]);
+        assert_eq!(checked.labelled, ["y", "300"]);
+        assert_eq!(checked.secondary[0], ["x"]);
+    }
+
+    #[test]
+    fn compound_assignments_apply_their_operator() {
+        let ok = "func f(n: u8) {\n    var x: u8 = 1\n    x += 1\n    x -= n\n    x *= 2\n    x /= 2\n    x %= 2\n    x &= 1\n    x |= 1\n    x ^= 1\n    x <<= 1\n    x >>= 1\n    var y = 1.5\n    y += 2.0\n}";
+        let checked = check(ok);
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let checked = check(
+            "func f() {\n    var s = \"a\"\n    s += \"b\"\n    var b = true\n    b &= false\n    var y = 1.5\n    y <<= 1\n}",
+        );
+        assert_eq!(checked.codes, ["P4005"; 3]);
+        assert_eq!(checked.labelled, ["+=", "&=", "<<="]);
+        assert_eq!(
+            checked.messages[0],
+            "operator `+` cannot be applied to `string`"
+        );
+    }
+
+    #[test]
     fn conditions_must_be_bool() {
         let checked = check(
             "func f(x: int, b: bool) {\n    if b {\n    } else if x < 1 {\n    }\n    while !b {\n    }\n}",

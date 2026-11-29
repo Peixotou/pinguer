@@ -44,12 +44,12 @@ impl<'a> Analyzer<'a> {
     fn stmt(&mut self, stmt: &'a ast::Stmt) {
         match &stmt.kind {
             ast::StmtKind::Binding(binding) => self.local_binding(binding, stmt.id),
-            ast::StmtKind::Assign { target, value, .. } => {
-                if let Some(id) = self.resolve(target) {
-                    self.symbol_of[stmt.id.index()] = Some(id);
-                }
-                self.expr(value, None);
-            }
+            ast::StmtKind::Assign {
+                target,
+                op,
+                op_span,
+                value,
+            } => self.assignment(stmt.id, target, *op, *op_span, value),
             ast::StmtKind::If(if_stmt) => {
                 for branch in &if_stmt.branches {
                     self.condition(&branch.cond);
@@ -93,6 +93,49 @@ impl<'a> Analyzer<'a> {
         let id = self.add_symbol(&binding.name, kind, node);
         self.symbols[id.index()].ty = annotated.unwrap_or(value);
         self.declare_local(&binding.name, id);
+    }
+
+    /// `x = e` or `x op= e` (TYPE_SYSTEM.md §6.5). The value is checked
+    /// with the variable's type as the expected type; a compound operator
+    /// must apply to that type, and its right operand has that type too.
+    fn assignment(
+        &mut self,
+        node: ast::NodeId,
+        target: &ast::Ident,
+        op: ast::AssignOp,
+        op_span: pinguer_source::Span,
+        value: &'a ast::Expr,
+    ) {
+        let symbol = self.resolve(target);
+        self.symbol_of[node.index()] = symbol;
+        let ty = symbol.map_or(Type::Error, |id| match self.symbols[id.index()].kind {
+            SymbolKind::Let | SymbolKind::Var | SymbolKind::Param | SymbolKind::Const => {
+                self.symbols[id.index()].ty
+            }
+            _ => Type::Error,
+        });
+        if let Some(operator) = crate::ops::compound(op)
+            && ty != Type::Error
+            && !crate::ops::applies(operator, ty)
+        {
+            self.diagnostics.push(
+                Diagnostic::error(format!(
+                    "operator `{}` cannot be applied to `{ty}`",
+                    operator.as_str()
+                ))
+                .with_code(codes::INVALID_OPERANDS)
+                .with_primary(op_span, format!("not defined for `{ty}`")),
+            );
+            self.expr(value, None);
+            return;
+        }
+        let found = self.expr(value, Some(ty));
+        self.require(
+            ty,
+            found,
+            value.span,
+            Some((target.span, "the variable has this type")),
+        );
     }
 
     /// The condition of an `if` or `while` statement, which must be `bool`:
