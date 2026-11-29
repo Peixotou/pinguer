@@ -166,6 +166,23 @@ impl<'a> Analyzer<'a> {
         );
     }
 
+    /// `operand as T`: an explicit conversion (TYPE_SYSTEM.md §7). The
+    /// operand has no expected type, so a literal has its default type; the
+    /// conversion has the type `T` even if it is not allowed, since what
+    /// uses it expects `T` (ADR-0034).
+    pub(crate) fn cast(&mut self, operand: &'a ast::Expr, target: &ast::Type) -> Type {
+        let from = self.expr(operand, None);
+        let to = self.ty(target);
+        if from != Type::Error && to != Type::Error && !convertible(from, to) {
+            self.diagnostics.push(
+                Diagnostic::error(format!("cannot convert `{from}` to `{to}` with `as`"))
+                    .with_code(codes::INVALID_CONVERSION)
+                    .with_primary(operand.span.to(target.span), "conversion not allowed"),
+            );
+        }
+        to
+    }
+
     fn invalid_operands(&mut self, op: ast::BinaryOp, span: Span, ty: Type) {
         self.diagnostics.push(
             Diagnostic::error(format!(
@@ -176,6 +193,11 @@ impl<'a> Analyzer<'a> {
             .with_primary(span, format!("not defined for `{ty}`")),
         );
     }
+}
+
+/// Returns `true` if `as` converts `from` to `to` (TYPE_SYSTEM.md §7).
+fn convertible(from: Type, to: Type) -> bool {
+    from == to || (from.is_integer() && to.is_integer())
 }
 
 /// Returns `true` if the type of `expr` comes from its context (ADR-0032):

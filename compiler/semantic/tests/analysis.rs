@@ -628,6 +628,66 @@ mod logical {
     }
 }
 
+mod conversions {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    const INTEGERS: [&str; 8] = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"];
+
+    /// The codes of `let r = v as <to>` with `v: <from>`, and the type of `r`.
+    pub(super) fn convert(from: &str, to: &str) -> (Vec<String>, Type) {
+        let checked = check(&format!("func f(v: {from}) {{\n    let r = v as {to}\n}}"));
+        let ty = checked.type_of_symbol("r");
+        (checked.codes, ty)
+    }
+
+    #[test]
+    fn every_type_converts_to_itself() {
+        for ty in ["bool", "i8", "u64", "int", "f32", "f64", "char", "string"] {
+            let (codes, result) = convert(ty, ty);
+            assert!(codes.is_empty(), "{ty}: {codes:?}");
+            assert_eq!(result, Type::from_name(ty).unwrap());
+        }
+    }
+
+    #[test]
+    fn every_integer_type_converts_to_every_integer_type() {
+        for from in INTEGERS {
+            for to in INTEGERS {
+                let (codes, result) = convert(from, to);
+                assert!(codes.is_empty(), "{from} as {to}: {codes:?}");
+                assert_eq!(result, Type::from_name(to).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn a_literal_operand_has_its_default_type() {
+        let checked = check("func f() {\n    let r = 300 as u8\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.types(), [Some(Type::U8), Some(Type::I64)]);
+    }
+
+    #[test]
+    fn a_conversion_that_is_not_allowed_still_has_its_target_type() {
+        let checked = check("func f(b: bool) {\n    let r = b as i32\n    let s: i32 = r + 1\n}");
+        assert_eq!(checked.codes, ["P4007"]);
+        assert_eq!(
+            checked.messages,
+            ["cannot convert `bool` to `i32` with `as`"]
+        );
+        assert_eq!(checked.labelled, ["b as i32"]);
+        assert_eq!(checked.type_of_symbol("r"), Type::I32);
+    }
+
+    #[test]
+    fn conversions_chain_from_the_left() {
+        let checked = check("func f(v: u8) {\n    let r = v as i32 as i64\n}");
+        assert!(checked.codes.is_empty());
+        assert_eq!(checked.type_of_symbol("r"), Type::I64);
+    }
+}
+
 mod literals {
     use super::*;
 

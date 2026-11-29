@@ -34,11 +34,7 @@ impl<'a> Analyzer<'a> {
             }
             ast::ExprKind::Unary { op, operand } => self.unary(*op, operand, expected, expr.span),
             ast::ExprKind::Binary { first, rest } => self.binary(first, rest, expected),
-            ast::ExprKind::Cast { operand, ty } => {
-                self.expr(operand, None);
-                self.ty(ty);
-                Type::Error
-            }
+            ast::ExprKind::Cast { operand, ty } => self.cast(operand, ty),
             ast::ExprKind::Call { callee, args } => {
                 self.expr(callee, None);
                 for arg in args {

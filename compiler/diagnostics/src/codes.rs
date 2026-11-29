@@ -184,6 +184,8 @@ define_codes! {
     /// A prefix operator applied to an operand of a type it is not defined
     /// for, such as `-` on an unsigned integer.
     INVALID_OPERAND = 4006, "prefix operator not defined for its operand type";
+    /// An `as` conversion between types it does not convert.
+    INVALID_CONVERSION = 4007, "conversion not allowed";
 }
 
 #[cfg(test)]
