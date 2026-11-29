@@ -258,6 +258,24 @@ mod literals {
     }
 
     #[test]
+    fn a_negative_literal_fits_down_to_the_minimum() {
+        for (ty, min) in [
+            ("i8", "128"),
+            ("i16", "32768"),
+            ("i32", "2147483648"),
+            ("i64", "9223372036854775808"),
+            ("int", "9223372036854775808"),
+        ] {
+            assert!(binding(ty, &format!("-{min}")).is_empty(), "{ty} -{min}");
+            let past: u128 = min.parse::<u128>().unwrap() + 1;
+            assert_eq!(binding(ty, &format!("-{past}")), ["P4002"], "{ty} -{past}");
+        }
+        let checked = check("func f() {\n    let x = -9223372036854775808\n    let y: u8 = -1\n}");
+        assert_eq!(checked.codes, ["P4002"]);
+        assert_eq!(checked.labelled, ["-1"]);
+    }
+
+    #[test]
     fn every_base_is_checked_by_value() {
         assert!(binding("u8", "0xFF").is_empty());
         assert!(binding("u8", "0b1111_1111").is_empty());

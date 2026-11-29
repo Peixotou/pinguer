@@ -13,7 +13,7 @@ impl<'a> Analyzer<'a> {
     /// the consumer checks that the result is what it needs.
     pub(crate) fn expr(&mut self, expr: &'a ast::Expr, expected: Option<Type>) -> Type {
         let ty = match &expr.kind {
-            ast::ExprKind::Literal(literal) => self.literal(literal, expected, expr.span),
+            ast::ExprKind::Literal(literal) => self.literal(literal, expected, expr.span, false),
             ast::ExprKind::Name(name) => match self.resolve(name) {
                 Some(id) => {
                     self.symbol_of[expr.id.index()] = Some(id);
@@ -22,6 +22,16 @@ impl<'a> Analyzer<'a> {
                 None => Type::Error,
             },
             ast::ExprKind::Paren(inner) => self.expr(inner, expected),
+            ast::ExprKind::Unary {
+                op: ast::UnaryOp::Neg,
+                operand,
+            } if matches!(
+                operand.kind,
+                ast::ExprKind::Literal(ast::Literal::Int { .. })
+            ) =>
+            {
+                self.negative_literal(operand, expected, expr.span)
+            }
             ast::ExprKind::Unary { operand, .. } => {
                 self.expr(operand, None);
                 Type::Error
@@ -59,7 +69,17 @@ impl<'a> Analyzer<'a> {
     /// have, and otherwise with its default type (TYPE_SYSTEM.md §5.1). An
     /// integer literal must fit its type and is never given a floating-point
     /// type; a floating-point literal is never given an integer type.
-    fn literal(&mut self, literal: &ast::Literal, expected: Option<Type>, span: Span) -> Type {
+    ///
+    /// A negative literal is a prefix `-` applied directly to an integer
+    /// literal, without parentheses; it is checked as one value, so that
+    /// `-128` fits `i8`.
+    fn literal(
+        &mut self,
+        literal: &ast::Literal,
+        expected: Option<Type>,
+        span: Span,
+        negative: bool,
+    ) -> Type {
         let ty = literal_type(literal, expected);
         match literal {
             ast::Literal::Int { value, .. } => {
@@ -68,8 +88,11 @@ impl<'a> Analyzer<'a> {
                     return Type::Error;
                 }
                 let fits = value.is_some_and(|value| {
+                    let value = i128::try_from(value.get()).ok();
+                    let value = if negative { value.map(|v| -v) } else { value };
                     ty.range()
-                        .is_some_and(|(_, max)| i128::try_from(value.get()).is_ok_and(|v| v <= max))
+                        .zip(value)
+                        .is_some_and(|((min, max), v)| min <= v && v <= max)
                 });
                 if !fits {
                     self.literal_out_of_range(ty, value.is_none(), span);
@@ -83,6 +106,22 @@ impl<'a> Analyzer<'a> {
             }
             ast::Literal::String(_) | ast::Literal::Char(_) | ast::Literal::Bool(_) => {}
         }
+        ty
+    }
+
+    /// `-` applied directly to an integer literal (TYPE_SYSTEM.md §5.1): the
+    /// operand is typed as the negative value, and the negation has its type.
+    fn negative_literal(
+        &mut self,
+        operand: &ast::Expr,
+        expected: Option<Type>,
+        span: Span,
+    ) -> Type {
+        let ast::ExprKind::Literal(literal) = &operand.kind else {
+            return Type::Error;
+        };
+        let ty = self.literal(literal, expected, span, true);
+        self.types[operand.id.index()] = Some(ty);
         ty
     }
 
