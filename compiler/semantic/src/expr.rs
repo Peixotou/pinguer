@@ -17,7 +17,7 @@ impl<'a> Analyzer<'a> {
             ast::ExprKind::Name(name) => match self.resolve(name) {
                 Some(id) => {
                     self.symbol_of[expr.id.index()] = Some(id);
-                    self.value_type(id)
+                    self.value(id, expr.span)
                 }
                 None => Type::Error,
             },
@@ -38,7 +38,10 @@ impl<'a> Analyzer<'a> {
             ast::ExprKind::Call { callee, args } => self.call(callee, args, expr.span),
             ast::ExprKind::Member { base, name } => {
                 self.member(expr.id, base, name);
-                Type::Error
+                match self.symbol_of[expr.id.index()] {
+                    Some(id) => self.value(id, expr.span),
+                    None => Type::Error,
+                }
             }
             ast::ExprKind::Error => Type::Error,
         };
@@ -267,14 +270,34 @@ impl<'a> Analyzer<'a> {
         );
     }
 
-    /// The type of the value that a symbol denotes, when a name is used as
-    /// an expression.
-    fn value_type(&self, id: crate::SymbolId) -> Type {
+    /// The type of the value that a symbol denotes, where `span` uses it as
+    /// a value. Modules and functions are not values in v0.1.
+    fn value(&mut self, id: crate::SymbolId, span: Span) -> Type {
         let symbol = &self.symbols[id.index()];
-        match symbol.kind {
-            SymbolKind::Const | SymbolKind::Let | SymbolKind::Var | SymbolKind::Param => symbol.ty,
-            SymbolKind::Function | SymbolKind::Module(_) | SymbolKind::Builtin(_) => Type::Error,
-        }
+        let (code, message, note) = match symbol.kind {
+            SymbolKind::Const | SymbolKind::Let | SymbolKind::Var | SymbolKind::Param => {
+                return symbol.ty;
+            }
+            // An unknown module has been reported.
+            SymbolKind::Module(None) => return Type::Error,
+            SymbolKind::Module(Some(_)) => (
+                codes::MODULE_AS_VALUE,
+                format!("`{}` is a module, not a value", symbol.name),
+                "a module name can only be followed by `.` and a member, as in `io.println`",
+            ),
+            SymbolKind::Function | SymbolKind::Builtin(_) => (
+                codes::FUNCTION_AS_VALUE,
+                format!("`{}` is a function, not a value", symbol.name),
+                "functions are not values in Pinguer v0.1: a function can only be called",
+            ),
+        };
+        self.diagnostics.push(
+            Diagnostic::error(message)
+                .with_code(code)
+                .with_primary(span, "used as a value")
+                .with_note(note),
+        );
+        Type::Error
     }
 
     /// `MemberSuffix = "." , IDENT`, which v0.1 allows only on the name of
@@ -282,8 +305,20 @@ impl<'a> Analyzer<'a> {
     /// standard library function it names.
     fn member(&mut self, node: ast::NodeId, base: &'a ast::Expr, name: &ast::Ident) {
         let ast::ExprKind::Name(base_name) = &base.kind else {
-            self.expr(base, None);
-            if base.kind != ast::ExprKind::Error {
+            // A member of a member, as in `io.println.x`, is resolved but not
+            // used as a value; either way, a base already reported is not
+            // reported again.
+            let reported = match &base.kind {
+                ast::ExprKind::Member {
+                    base: inner,
+                    name: inner_name,
+                } => {
+                    self.member(base.id, inner, inner_name);
+                    self.symbol_of[base.id.index()].is_none()
+                }
+                _ => self.expr(base, None) == Type::Error,
+            };
+            if !reported {
                 self.not_a_module(base);
             }
             return;

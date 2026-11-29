@@ -850,6 +850,44 @@ mod calls {
     }
 }
 
+mod values {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    #[test]
+    fn modules_are_not_values() {
+        let checked = check("import std.io\nfunc f() {\n    let x = io\n}");
+        assert_eq!(checked.codes, ["P3007"]);
+        assert_eq!(checked.messages, ["`io` is a module, not a value"]);
+        assert_eq!(checked.type_of_symbol("x"), Type::Error);
+    }
+
+    #[test]
+    fn functions_are_not_values() {
+        for (text, name) in [
+            ("func g() {\n}\nfunc f() {\n    let x = g\n}", "g"),
+            ("func f() {\n    let x = f + 1\n}", "f"),
+            (
+                "import std.io\nfunc f() {\n    let x = io.println\n}",
+                "println",
+            ),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P3008"], "{text:?}");
+            assert_eq!(
+                checked.messages,
+                [format!("`{name}` is a function, not a value")]
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_module_is_not_reported_again() {
+        let checked = check("import std.net\nfunc f() {\n    let x = net\n}");
+        assert_eq!(checked.codes, ["P3002"]);
+    }
+}
+
 mod literals {
     use super::*;
 

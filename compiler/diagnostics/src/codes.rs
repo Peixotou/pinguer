@@ -169,6 +169,10 @@ define_codes! {
     UNKNOWN_MEMBER = 3005, "unknown module member";
     /// `.` applied to something other than a module name.
     NOT_A_MODULE = 3006, "member access on something that is not a module";
+    /// A module name used as a value.
+    MODULE_AS_VALUE = 3007, "module used as a value";
+    /// A function name used as a value instead of being called.
+    FUNCTION_AS_VALUE = 3008, "function used as a value";
 
     /// An expression whose type is not the one its context requires.
     TYPE_MISMATCH = 4001, "mismatched types";
