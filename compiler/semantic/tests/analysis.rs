@@ -116,6 +116,75 @@ mod imports {
     }
 }
 
+mod signatures {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    #[test]
+    fn parameter_and_return_types_are_resolved() {
+        let checked = check("func f(a: int, b: u8, c: ()) -> f32 {\n}\nfunc g() {\n}");
+        let f = &checked.analysis.symbols()[0];
+        assert_eq!(&*f.params, [Type::I64, Type::U8, Type::Unit]);
+        assert_eq!(f.ty, Type::F32);
+        let g = &checked.analysis.symbols()[1];
+        assert!(g.params.is_empty());
+        assert_eq!(g.ty, Type::Unit, "no return type means `()`");
+    }
+
+    #[test]
+    fn written_types_are_recorded_per_node() {
+        let checked = check("func f(a: string) -> bool {\n}");
+        let pinguer_ast::ItemKind::Func(func) = &checked.tree.items[0].kind else {
+            unreachable!()
+        };
+        let ret = func.ret.as_ref().unwrap();
+        assert_eq!(checked.analysis.type_of(ret.id), Some(Type::Bool));
+        assert_eq!(
+            checked.analysis.type_of(func.params[0].ty.id),
+            Some(Type::String)
+        );
+    }
+
+    #[test]
+    fn unknown_types_are_reported_and_become_the_error_type() {
+        let checked = check("func f(a: Point) -> int32 {\n}");
+        assert_eq!(checked.codes, ["P3003", "P3003"]);
+        assert_eq!(checked.labelled, ["Point", "int32"]);
+        assert_eq!(checked.messages[0], "unknown type `Point`");
+        let f = &checked.analysis.symbols()[0];
+        assert_eq!(&*f.params, [Type::Error]);
+        assert_eq!(f.ty, Type::Error);
+    }
+
+    #[test]
+    fn names_of_pending_and_planned_types_get_a_note() {
+        let mut map = SourceMap::new();
+        let text = "func f(a: void, b: float, c: i128) {\n}";
+        let file = map.add("t.pgr", text).unwrap();
+        let mut diagnostics = Diagnostics::new();
+        let tokens = pinguer_lexer::tokenize(file, text, &mut diagnostics);
+        let tree = pinguer_parser::parse(file, text, tokens, &mut diagnostics);
+        let _ = pinguer_semantic::analyze(&tree, &mut diagnostics);
+        let notes: Vec<&str> = diagnostics.iter().map(|d| &*d.notes[0]).collect();
+        assert_eq!(
+            notes,
+            [
+                "the unit type is written `()`",
+                "the floating-point types are `f32` and `f64`",
+                "this type is planned for a later version"
+            ]
+        );
+    }
+
+    #[test]
+    fn type_and_value_names_are_separate() {
+        // A function named `int` does not hide the type.
+        let checked = check("func int(a: int) -> int {\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.analysis.symbols()[0].ty, Type::I64);
+    }
+}
+
 mod duplicates {
     use super::*;
 

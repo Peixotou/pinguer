@@ -161,6 +161,8 @@ define_codes! {
     DUPLICATE_DECLARATION = 3001, "name declared more than once in the same scope";
     /// An import of a module that the standard library does not have.
     UNKNOWN_MODULE = 3002, "unknown module";
+    /// A type name that denotes no type.
+    UNKNOWN_TYPE = 3003, "unknown type";
 }
 
 #[cfg(test)]

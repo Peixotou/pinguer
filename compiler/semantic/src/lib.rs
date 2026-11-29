@@ -6,6 +6,7 @@
 //! `docs/adr/`).
 
 mod collect;
+mod signature;
 mod symbol;
 mod ty;
 
@@ -23,6 +24,8 @@ pub struct Analysis {
     symbols: Vec<Symbol>,
     /// The symbol that each node refers to or declares, indexed by node ID.
     symbol_of: Vec<Option<SymbolId>>,
+    /// The type of each expression and type node, indexed by node ID.
+    types: Vec<Option<Type>>,
 }
 
 impl Analysis {
@@ -48,22 +51,32 @@ impl Analysis {
     pub fn symbol_of(&self, node: ast::NodeId) -> Option<SymbolId> {
         self.symbol_of.get(node.index()).copied().flatten()
     }
+
+    /// Returns the type of an expression or of a type written in the source.
+    #[must_use]
+    pub fn type_of(&self, node: ast::NodeId) -> Option<Type> {
+        self.types.get(node.index()).copied().flatten()
+    }
 }
 
 /// Analyses `file`, reporting problems to `diagnostics`. The analysis is
 /// complete even then (ADR-0034).
 #[must_use]
 pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
+    let nodes = file.node_count as usize;
     let mut analyzer = Analyzer {
         diagnostics,
         symbols: Vec::new(),
-        symbol_of: vec![None; file.node_count as usize],
+        symbol_of: vec![None; nodes],
+        types: vec![None; nodes],
         top: HashMap::new(),
     };
     analyzer.collect(file);
+    analyzer.signatures(file);
     Analysis {
         symbols: analyzer.symbols,
         symbol_of: analyzer.symbol_of,
+        types: analyzer.types,
     }
 }
 
@@ -72,18 +85,25 @@ struct Analyzer<'a> {
     diagnostics: &'a mut Diagnostics,
     symbols: Vec<Symbol>,
     symbol_of: Vec<Option<SymbolId>>,
-    /// The top-level names: functions and constants.
+    types: Vec<Option<Type>>,
+    /// The top-level names: functions, constants and modules.
     top: HashMap<&'a str, SymbolId>,
 }
 
 impl Analyzer<'_> {
     /// Adds a symbol declared by `node` and records it as what `node`
-    /// declares.
+    /// declares. Its type is set once it is known.
     fn add_symbol(&mut self, name: &ast::Ident, kind: SymbolKind, node: ast::NodeId) -> SymbolId {
         let id = SymbolId::new(self.symbols.len());
+        let ty = match kind {
+            SymbolKind::Module(_) => Type::Unit,
+            _ => Type::Error,
+        };
         self.symbols.push(Symbol {
             name: name.name.clone(),
             kind,
+            ty,
+            params: Box::new([]),
             span: name.span,
             node,
         });

@@ -5,6 +5,8 @@ use std::num::NonZeroU32;
 use pinguer_ast::NodeId;
 use pinguer_source::Span;
 
+use crate::Type;
+
 /// Identifies a symbol of an [`Analysis`](crate::Analysis): an index into
 /// its symbols, assigned in the order declarations are met.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -62,6 +64,11 @@ pub struct Symbol {
     pub name: Box<str>,
     /// What the symbol is.
     pub kind: SymbolKind,
+    /// The type of the value the symbol denotes; for a function, its return
+    /// type. [`Type::Unit`] for modules.
+    pub ty: Type,
+    /// The parameter types of a function; empty for every other symbol.
+    pub params: Box<[Type]>,
     /// The span of the name in the declaration.
     pub span: Span,
     /// The declaring node.
