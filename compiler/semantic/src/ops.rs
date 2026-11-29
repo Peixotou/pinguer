@@ -203,6 +203,9 @@ fn convertible(from: Type, to: Type) -> bool {
         || (from.is_integer() && to.is_float())
         // Truncated toward zero; NaN and values out of range trap.
         || (from.is_float() && to.is_integer())
+        // `f32` to `f64` is exact; `f64` to `f32` rounds to nearest, and
+        // values beyond its range become infinities.
+        || (from.is_float() && to.is_float())
 }
 
 /// Returns `true` if the type of `expr` comes from its context (ADR-0032):

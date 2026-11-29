@@ -687,6 +687,15 @@ mod conversions {
     }
 
     #[test]
+    fn floating_point_types_convert_to_each_other() {
+        for (from, to) in [("f32", "f64"), ("f64", "f32")] {
+            let (codes, result) = convert(from, to);
+            assert!(codes.is_empty(), "{from} as {to}: {codes:?}");
+            assert_eq!(result, Type::from_name(to).unwrap());
+        }
+    }
+
+    #[test]
     fn a_literal_operand_has_its_default_type() {
         let checked = check("func f() {\n    let r = 300 as u8\n}");
         assert!(checked.codes.is_empty(), "{:?}", checked.messages);
