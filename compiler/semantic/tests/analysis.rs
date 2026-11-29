@@ -601,6 +601,33 @@ mod comparisons {
     }
 }
 
+mod logical {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    #[test]
+    fn logical_operators_take_and_give_bool() {
+        let checked = check("func f(a: bool, b: bool) {\n    let r = a && b || !a && true\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.type_of_symbol("r"), Type::Bool);
+    }
+
+    #[test]
+    fn every_operand_must_be_bool() {
+        let checked = check("func f(a: bool, x: int) {\n    let r = a && x\n    let s = 1 || 2\n}");
+        assert_eq!(checked.codes, ["P4001"; 3]);
+        assert_eq!(checked.labelled, ["x", "1", "2"]);
+        assert_eq!(checked.messages[0], "expected `bool`, found `i64`");
+        assert_eq!(checked.type_of_symbol("r"), Type::Bool);
+    }
+
+    #[test]
+    fn comparisons_bind_more_tightly() {
+        let checked = check("func f(x: int, y: f64) {\n    let r = x < 1 && y > 2.0 || x == 0\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+}
+
 mod literals {
     use super::*;
 

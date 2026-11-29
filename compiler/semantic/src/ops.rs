@@ -19,8 +19,8 @@ enum Level {
     /// `==` `!=` `<` `<=` `>` `>=`: two operands of one type; the result is
     /// `bool`.
     Comparison,
-    /// Every other level, typed by later rules.
-    Other,
+    /// `&&` `||`: `bool` operands and result.
+    Logical,
 }
 
 impl Level {
@@ -31,7 +31,7 @@ impl Level {
             B::BitAnd | B::BitXor | B::BitOr => Level::Bitwise,
             B::Shl | B::Shr => Level::Shift,
             B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => Level::Comparison,
-            _ => Level::Other,
+            B::And | B::Or => Level::Logical,
         }
     }
 
@@ -49,7 +49,7 @@ impl Level {
                     || matches!(ty, Type::Bool | Type::Char | Type::String)
             }
             Level::Comparison => ty.is_integer() || ty.is_float() || ty == Type::Char,
-            Level::Other => false,
+            Level::Logical => ty == Type::Bool,
         }
     }
 
@@ -74,14 +74,16 @@ impl<'a> Analyzer<'a> {
             return self.expr(first, expected);
         };
         let level = Level::of(head.op);
-        if level == Level::Other {
-            self.expr(first, None);
-            for pair in rest {
-                self.expr(&pair.operand, None);
-            }
-            return Type::Error;
-        }
         let operands = || std::iter::once(first).chain(rest.iter().map(|pair| &pair.operand));
+        if level == Level::Logical {
+            // Every operand is checked, although evaluation may skip the
+            // right one (TYPE_SYSTEM.md §6.4).
+            for operand in operands() {
+                let ty = self.expr(operand, Some(Type::Bool));
+                self.require(Type::Bool, ty, operand.span, None);
+            }
+            return Type::Bool;
+        }
         // The operands that have a type of their own are checked first, in
         // source order; the first of their types is the operand type.
         let mut anchor: Option<(Type, Span)> = None;
