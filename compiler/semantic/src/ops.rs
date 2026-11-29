@@ -13,6 +13,9 @@ enum Level {
     Arithmetic,
     /// `&` `^` `|`: integer operands of one type, which is the result.
     Bitwise,
+    /// `<<` `>>`: a value and a shift amount of one integer type, which is
+    /// the result.
+    Shift,
     /// Every other level, typed by later rules.
     Other,
 }
@@ -23,6 +26,7 @@ impl Level {
         match op {
             B::Mul | B::Div | B::Rem | B::Add | B::Sub => Level::Arithmetic,
             B::BitAnd | B::BitXor | B::BitOr => Level::Bitwise,
+            B::Shl | B::Shr => Level::Shift,
             _ => Level::Other,
         }
     }
@@ -32,7 +36,7 @@ impl Level {
         match self {
             Level::Arithmetic => ty.is_integer() || ty.is_float(),
             // Not `bool`: logical operators are `&&`, `||` and `!`.
-            Level::Bitwise => ty.is_integer(),
+            Level::Bitwise | Level::Shift => ty.is_integer(),
             Level::Other => false,
         }
     }
@@ -40,7 +44,7 @@ impl Level {
     /// Returns `true` if an operand type is the result type, so that the
     /// chain's expected type is also its operands' expected type.
     fn passes_expectation(self) -> bool {
-        matches!(self, Level::Arithmetic | Level::Bitwise)
+        matches!(self, Level::Arithmetic | Level::Bitwise | Level::Shift)
     }
 }
 

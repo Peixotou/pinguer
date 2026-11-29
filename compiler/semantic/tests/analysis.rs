@@ -481,6 +481,47 @@ mod bitwise {
     }
 }
 
+mod shifts {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    #[test]
+    fn shifts_apply_to_every_integer_type() {
+        for ty in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"] {
+            let checked = check(&format!(
+                "func f(v: {ty}, n: {ty}) {{\n    let a = v << n\n    let b = v >> 1\n    let c = 1 << n\n}}"
+            ));
+            assert!(checked.codes.is_empty(), "{ty}: {:?}", checked.messages);
+            let ty = Type::from_name(ty).unwrap();
+            for name in ["a", "b", "c"] {
+                assert_eq!(checked.type_of_symbol(name), ty);
+            }
+        }
+    }
+
+    #[test]
+    fn the_shift_amount_has_the_type_of_the_value() {
+        let checked = check("func f(v: u8, n: int) {\n    let a = v << n\n}");
+        assert_eq!(checked.codes, ["P4001"]);
+        assert_eq!(checked.messages, ["expected `u8`, found `i64`"]);
+    }
+
+    #[test]
+    fn shifts_do_not_apply_to_other_types() {
+        for text in ["1.5 << 2.0", "true >> false", "'a' << 'b'"] {
+            let checked = check(&format!("func f() {{\n    let a = {text}\n}}"));
+            assert_eq!(checked.codes, ["P4005"], "{text}");
+        }
+    }
+
+    #[test]
+    fn an_amount_out_of_range_is_not_a_type_error() {
+        // It traps, or is a constant evaluation error; it is a valid type.
+        let checked = check("func f(v: u8) {\n    let a = v << 9\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+}
+
 mod literals {
     use super::*;
 
