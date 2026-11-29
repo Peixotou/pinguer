@@ -36,13 +36,7 @@ impl<'a> Analyzer<'a> {
                 self.expr(operand, None);
                 Type::Error
             }
-            ast::ExprKind::Binary { first, rest } => {
-                self.expr(first, None);
-                for pair in rest {
-                    self.expr(&pair.operand, None);
-                }
-                Type::Error
-            }
+            ast::ExprKind::Binary { first, rest } => self.binary(first, rest, expected),
             ast::ExprKind::Cast { operand, ty } => {
                 self.expr(operand, None);
                 self.ty(ty);

@@ -179,6 +179,8 @@ define_codes! {
     LITERAL_KIND_MISMATCH = 4003, "literal of the wrong kind for its type";
     /// A floating-point literal that rounds to infinity in its type.
     FLOAT_LITERAL_OUT_OF_RANGE = 4004, "floating-point literal out of range";
+    /// A binary operator applied to operands of a type it is not defined for.
+    INVALID_OPERANDS = 4005, "operator not defined for its operand type";
 }
 
 #[cfg(test)]

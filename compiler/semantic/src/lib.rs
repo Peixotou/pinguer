@@ -8,6 +8,7 @@
 mod body;
 mod collect;
 mod expr;
+mod ops;
 mod scope;
 mod signature;
 mod symbol;

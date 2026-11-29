@@ -229,6 +229,134 @@ mod inference {
     }
 }
 
+mod arithmetic {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    /// Checks `text` as the body of `func f(a: u8, b: u16, v: u16, x: int,
+    /// y: f32)`.
+    fn body(text: &str) -> Checked {
+        check(&format!(
+            "func f(a: u8, b: u16, v: u16, x: int, y: f32) {{\n{text}\n}}"
+        ))
+    }
+
+    #[test]
+    fn every_arithmetic_operator_applies_to_integers_and_floats() {
+        for op in ["+", "-", "*", "/", "%"] {
+            for (operands, ty) in [
+                ("x, x", Type::I64),
+                ("y, y", Type::F32),
+                ("v, v", Type::U16),
+            ] {
+                let (l, r) = operands.split_once(", ").unwrap();
+                let checked = body(&format!("    let z = {l} {op} {r}"));
+                assert!(
+                    checked.codes.is_empty(),
+                    "{op} {operands}: {:?}",
+                    checked.messages
+                );
+                assert_eq!(checked.type_of_symbol("z"), ty);
+            }
+        }
+    }
+
+    #[test]
+    fn literals_take_the_type_of_the_other_operand_in_either_order() {
+        for text in [
+            "    let r = v + 1",
+            "    let r = 1 + v",
+            "    let r = 2 * (1 + v) - 3",
+        ] {
+            let checked = body(text);
+            assert!(checked.codes.is_empty(), "{text}: {:?}", checked.messages);
+            assert!(
+                checked.types().iter().all(|&ty| ty == Some(Type::U16)),
+                "{text}: {:?}",
+                checked.types()
+            );
+            assert_eq!(checked.type_of_symbol("r"), Type::U16);
+        }
+    }
+
+    #[test]
+    fn literal_chains_take_the_expected_type() {
+        let checked = body("    let r: u16 = 1 + 2 * (3 - 4)");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert!(
+            checked.types().iter().all(|&ty| ty == Some(Type::U16)),
+            "{:?}",
+            checked.types()
+        );
+        let checked = body("    let r: f32 = 1.5 + 2.5");
+        assert!(checked.types().iter().all(|&ty| ty == Some(Type::F32)));
+    }
+
+    #[test]
+    fn literal_chains_without_context_take_the_first_literals_default() {
+        let checked = body("    let i = 1 + 2\n    let d = 1.5 * 2.0");
+        assert_eq!(checked.type_of_symbol("i"), Type::I64);
+        assert_eq!(checked.type_of_symbol("d"), Type::F64);
+    }
+
+    #[test]
+    fn operands_of_different_types_are_a_mismatch() {
+        let checked = body("    let r = a + b");
+        assert_eq!(checked.codes, ["P4001"]);
+        assert_eq!(checked.messages, ["expected `u8`, found `u16`"]);
+        assert_eq!(checked.labelled, ["b"]);
+        assert_eq!(checked.secondary, [vec!["a".to_owned()]]);
+        // A floating-point literal never becomes an integer, in either order.
+        for text in ["    let r = x + 1.5", "    let r = 1.5 + x"] {
+            let checked = body(text);
+            assert_eq!(checked.codes, ["P4003"], "{text}");
+            assert_eq!(checked.labelled, ["1.5"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_literal_must_fit_the_type_of_the_other_operand() {
+        let checked = body("    let r = v + 70000");
+        assert_eq!(checked.codes, ["P4002"]);
+        assert_eq!(checked.messages, ["integer literal out of range for `u16`"]);
+    }
+
+    #[test]
+    fn arithmetic_does_not_apply_to_other_types() {
+        for (operands, ty) in [
+            ("true, false", "bool"),
+            ("\"a\", \"b\"", "string"),
+            ("'a', 'b'", "char"),
+        ] {
+            let (l, r) = operands.split_once(", ").unwrap();
+            let checked = body(&format!("    let r = {l} + {r}"));
+            assert_eq!(checked.codes, ["P4005"], "{operands}");
+            assert_eq!(
+                checked.messages,
+                [format!("operator `+` cannot be applied to `{ty}`")]
+            );
+            assert_eq!(checked.labelled, ["+"]);
+            assert_eq!(checked.type_of_symbol("r"), Type::Error);
+        }
+        // One diagnostic, not also a mismatch for the literal.
+        assert_eq!(body("    let r = true + 1").codes, ["P4005"]);
+    }
+
+    #[test]
+    fn erroneous_operands_are_not_reported_again() {
+        assert_eq!(body("    let r = missing + 1 + v").codes, ["P3004"]);
+        assert_eq!(body("    let r = (true + true) * 2").codes, ["P4005"]);
+    }
+
+    #[test]
+    fn long_chains_are_typed_operand_by_operand() {
+        let terms = vec!["v"; 2000].join(" - ");
+        let checked = body(&format!("    let r = {terms} + 1"));
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        assert_eq!(checked.type_of_symbol("r"), Type::U16);
+    }
+}
+
 mod literals {
     use super::*;
 

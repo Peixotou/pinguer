@@ -1,0 +1,141 @@
+//! Operators (TYPE_SYSTEM.md §6, ADR-0032).
+
+use pinguer_ast as ast;
+use pinguer_diagnostics::{Diagnostic, codes};
+use pinguer_source::Span;
+
+use crate::{Analyzer, Type};
+
+/// The operators of one precedence level, which share their typing rules.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Level {
+    /// `*` `/` `%` `+` `-`: numeric operands of one type, which is the result.
+    Arithmetic,
+    /// Every other level, typed by later rules.
+    Other,
+}
+
+impl Level {
+    fn of(op: ast::BinaryOp) -> Level {
+        use ast::BinaryOp as B;
+        match op {
+            B::Mul | B::Div | B::Rem | B::Add | B::Sub => Level::Arithmetic,
+            _ => Level::Other,
+        }
+    }
+
+    /// Returns `true` if the operators of this level apply to `ty`.
+    fn accepts(self, ty: Type) -> bool {
+        match self {
+            Level::Arithmetic => ty.is_integer() || ty.is_float(),
+            Level::Other => false,
+        }
+    }
+
+    /// Returns `true` if an operand type is the result type, so that the
+    /// chain's expected type is also its operands' expected type.
+    fn passes_expectation(self) -> bool {
+        self == Level::Arithmetic
+    }
+}
+
+impl<'a> Analyzer<'a> {
+    /// A chain of binary operators of one precedence level: `first`, then
+    /// each operator with its right operand, applied from the left
+    /// (ADR-0028).
+    pub(crate) fn binary(
+        &mut self,
+        first: &'a ast::Expr,
+        rest: &'a [ast::BinaryOperand],
+        expected: Option<Type>,
+    ) -> Type {
+        let Some(head) = rest.first() else {
+            return self.expr(first, expected);
+        };
+        let level = Level::of(head.op);
+        if level == Level::Other {
+            self.expr(first, None);
+            for pair in rest {
+                self.expr(&pair.operand, None);
+            }
+            return Type::Error;
+        }
+        let operands = || std::iter::once(first).chain(rest.iter().map(|pair| &pair.operand));
+        // The operands that have a type of their own are checked first, in
+        // source order; the first of their types is the operand type.
+        let mut anchor: Option<(Type, Span)> = None;
+        for operand in operands().filter(|operand| !is_adaptive(operand)) {
+            let ty = self.expr(operand, None);
+            anchor.get_or_insert((ty, operand.span));
+        }
+        let ty = match anchor {
+            Some((ty, _)) => ty,
+            None => expected
+                .filter(|&ty| level.passes_expectation() && level.accepts(ty))
+                .unwrap_or_else(|| default_type(first)),
+        };
+        // An operator that does not apply to the operand type is the one
+        // problem reported; the operands are still typed.
+        let valid = ty == Type::Error || level.accepts(ty);
+        if !valid {
+            self.invalid_operands(head.op, head.op_span, ty);
+        }
+        for operand in operands().filter(|operand| is_adaptive(operand)) {
+            self.expr(operand, valid.then_some(ty));
+        }
+        if !valid {
+            return Type::Error;
+        }
+        // Every operand has the operand type.
+        for operand in operands() {
+            let found = self.types[operand.id.index()].unwrap_or(Type::Error);
+            let reason = anchor.map(|(_, span)| (span, "the operand type comes from here"));
+            self.require(ty, found, operand.span, reason);
+        }
+        ty
+    }
+
+    fn invalid_operands(&mut self, op: ast::BinaryOp, span: Span, ty: Type) {
+        self.diagnostics.push(
+            Diagnostic::error(format!(
+                "operator `{}` cannot be applied to `{ty}`",
+                op.as_str()
+            ))
+            .with_code(codes::INVALID_OPERANDS)
+            .with_primary(span, format!("not defined for `{ty}`")),
+        );
+    }
+}
+
+/// Returns `true` if the type of `expr` comes from its context (ADR-0032):
+/// a numeric literal, a prefix `-` or `~` applied to such an expression, a
+/// parenthesized one, or an arithmetic chain all of whose operands are such.
+pub(crate) fn is_adaptive(expr: &ast::Expr) -> bool {
+    match &expr.kind {
+        ast::ExprKind::Literal(ast::Literal::Int { .. } | ast::Literal::Float(_)) => true,
+        ast::ExprKind::Paren(inner) => is_adaptive(inner),
+        ast::ExprKind::Unary {
+            op: ast::UnaryOp::Neg | ast::UnaryOp::BitNot,
+            operand,
+        } => is_adaptive(operand),
+        ast::ExprKind::Binary { first, rest } => {
+            rest.first()
+                .is_some_and(|pair| Level::of(pair.op).passes_expectation())
+                && is_adaptive(first)
+                && rest.iter().all(|pair| is_adaptive(&pair.operand))
+        }
+        _ => false,
+    }
+}
+
+/// The default type of an adaptive expression: that of its first literal.
+fn default_type(expr: &ast::Expr) -> Type {
+    match &expr.kind {
+        ast::ExprKind::Literal(ast::Literal::Float(_)) => Type::F64,
+        ast::ExprKind::Paren(inner) | ast::ExprKind::Unary { operand: inner, .. } => {
+            default_type(inner)
+        }
+        ast::ExprKind::Binary { first, .. } => default_type(first),
+        _ => Type::I64,
+    }
+}
