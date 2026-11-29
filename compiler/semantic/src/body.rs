@@ -88,8 +88,13 @@ impl<'a> Analyzer<'a> {
         self.declare_local(&binding.name, id);
     }
 
+    /// Declares a local binding. A name already declared in the same scope
+    /// is reported; the new declaration hides the old one from there on.
     fn declare_local(&mut self, name: &'a ast::Ident, id: SymbolId) {
-        self.locals.declare(&name.name, id);
+        if let Some(previous) = self.locals.declare(&name.name, id) {
+            let first = self.symbols[previous.index()].span;
+            self.duplicate(name, first);
+        }
     }
 
     fn expr(&mut self, expr: &'a ast::Expr) {

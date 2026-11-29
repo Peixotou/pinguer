@@ -388,6 +388,33 @@ mod duplicates {
     }
 
     #[test]
+    fn a_local_name_declared_twice_in_one_scope_is_reported() {
+        for (text, duplicate) in [
+            ("func f(a: int, a: int) {\n}", "a"),
+            // Parameters and the body's top level are one scope.
+            ("func f(a: int) {\n    let a = 1\n}", "a"),
+            ("func f() {\n    let b = 1\n    var b = 2\n}", "b"),
+            (
+                "func f() {\n    {\n        const c = 1\n        let c = 2\n    }\n}",
+                "c",
+            ),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P3001"], "{text:?}");
+            assert_eq!(checked.labelled, [duplicate], "{text:?}");
+            assert_eq!(checked.secondary, [vec![duplicate.to_owned()]]);
+        }
+    }
+
+    #[test]
+    fn declarations_in_different_scopes_are_not_duplicates() {
+        let checked = check(
+            "const a = 1\nfunc f(b: int) {\n    let a = 2\n    {\n        let b = 3\n    }\n    if true {\n        let b = 4\n    } else {\n        let b = 5\n    }\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+
+    #[test]
     fn the_message_names_the_duplicate() {
         let checked = check("func main() {\n}\nfunc main() {\n}");
         assert_eq!(checked.messages, ["`main` is declared more than once"]);
