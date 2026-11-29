@@ -77,6 +77,7 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         locals: scope::Locals::default(),
         builtins: [None; 2],
         ret: (Type::Unit, None),
+        loops: 0,
     };
     analyzer.collect(file);
     analyzer.signatures(file);
@@ -103,6 +104,9 @@ struct Analyzer<'a> {
     /// The return type of the function being analysed, and the span where
     /// it is written.
     ret: (Type, Option<pinguer_source::Span>),
+    /// The number of `while` loops that enclose the statement being
+    /// analysed.
+    loops: u32,
 }
 
 impl Analyzer<'_> {

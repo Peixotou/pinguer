@@ -203,6 +203,10 @@ define_codes! {
     ASSIGNMENT_TO_IMMUTABLE = 4012, "assignment to an immutable binding";
     /// `return` without a value in a function whose return type is not `()`.
     MISSING_RETURN_VALUE = 4013, "`return` without a value";
+    /// `break` outside of a loop.
+    BREAK_OUTSIDE_LOOP = 4014, "`break` outside of a loop";
+    /// `continue` outside of a loop.
+    CONTINUE_OUTSIDE_LOOP = 4015, "`continue` outside of a loop";
 }
 
 #[cfg(test)]

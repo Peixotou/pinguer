@@ -22,6 +22,7 @@ impl<'a> Analyzer<'a> {
                 Some(ret.span),
             )
         });
+        self.loops = 0;
         self.locals.enter();
         for param in &func.params {
             let ty = self.types[param.ty.id.index()].unwrap_or(Type::Error);
@@ -67,7 +68,21 @@ impl<'a> Analyzer<'a> {
             }
             ast::StmtKind::While { cond, body } => {
                 self.condition(cond);
+                self.loops += 1;
                 self.block(body);
+                self.loops -= 1;
+            }
+            ast::StmtKind::Break | ast::StmtKind::Continue if self.loops == 0 => {
+                let (code, keyword) = if stmt.kind == ast::StmtKind::Break {
+                    (codes::BREAK_OUTSIDE_LOOP, "break")
+                } else {
+                    (codes::CONTINUE_OUTSIDE_LOOP, "continue")
+                };
+                self.diagnostics.push(
+                    Diagnostic::error(format!("`{keyword}` outside of a loop"))
+                        .with_code(code)
+                        .with_primary(stmt.span, "not inside a `while` loop"),
+                );
             }
             ast::StmtKind::Expr(expr) => self.expr_stmt(expr),
             ast::StmtKind::Return(Some(expr)) => {

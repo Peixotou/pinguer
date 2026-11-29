@@ -1067,6 +1067,19 @@ mod statements {
     }
 
     #[test]
+    fn break_and_continue_need_a_loop() {
+        let checked = check(
+            "func f(b: bool) {\n    while b {\n        if b {\n            break\n        }\n        {\n            continue\n        }\n        while b {\n            break\n        }\n        continue\n    }\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let checked = check(
+            "func f(b: bool) {\n    break\n    if b {\n        continue\n    }\n    while b {\n    }\n    break\n}",
+        );
+        assert_eq!(checked.codes, ["P4014", "P4015", "P4014"]);
+        assert_eq!(checked.messages[0], "`break` outside of a loop");
+    }
+
+    #[test]
     fn conditions_must_be_bool() {
         let checked = check(
             "func f(x: int, b: bool) {\n    if b {\n    } else if x < 1 {\n    }\n    while !b {\n    }\n}",
