@@ -55,6 +55,24 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   as not supported (`P2010`); `f<T>(x)`, parsed as comparisons, gets a note.
 - Unclosed delimiters closed at the same token are reported as one
   diagnostic, with at most eight marked delimiters and a count.
+- `pinguer_semantic`, the semantic analysis of v0.1 programs, recorded in
+  symbols and side tables keyed by node IDs: name resolution, with
+  top-level declarations visible throughout the file and block scopes;
+  `import std.io` and its functions `print` and `println`; type checking
+  of literals, typed from their context, operators, conversions, calls,
+  bindings, assignments and statements; missing returns, `break` and
+  `continue` outside loops and the entry point; and constant evaluation in
+  dependency order, with checked integer arithmetic, IEEE 754
+  floating-point arithmetic, cycles and traps reported. Expressions whose
+  type cannot be determined get an error type, so that their uses are not
+  reported again. Traps of constant operands in function bodies are
+  reported where they are certain to execute. Diagnostics `P3001`–`P3009`
+  and `P4001`–`P4023`; ADR-0031 to ADR-0035 record the design.
+- `pinguer check <file>`, which reports the lexical, syntax and semantic
+  errors of a file without generating code.
+- Behavioural, stack-limit and robustness tests for the analysis,
+  `check` tests for the CLI, semantic scalability tests, and a semantic
+  phase and per-node memory of the analysis in the benchmark.
 
 ### Fixed
 
