@@ -50,7 +50,9 @@ provide.
   in it.
 * **Output.** Standard output is buffered in a fixed 8 KiB buffer owned by
   the runtime, written out when it is full, when the program ends and
-  before a trap message. The runtime allocates no memory of its own.
+  before a trap message. The runtime's own code allocates no memory; the
+  standard library's handle on standard output, through which the buffer
+  is written, allocates its internal buffer when it is first used.
 * **Initialization.** On Unix-like systems the runtime ignores `SIGPIPE`
   when the program starts, so that a write to a closed pipe is a write
   error, reported as STANDARD_LIBRARY.md §2 specifies, rather than a

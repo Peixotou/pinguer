@@ -2,6 +2,7 @@
 //! and the exit statuses that go with them (ERROR_HANDLING.md §2,
 //! STANDARD_LIBRARY.md §2, ABI.md §5).
 
+use std::fmt;
 use std::io::{self, Write};
 
 /// The exit status of a program that trapped.
@@ -113,7 +114,7 @@ pub fn write_write_error(sink: &mut impl Write, error: io::ErrorKind) -> io::Res
 /// # Errors
 ///
 /// Returns the error of a write to `sink`.
-pub fn write_fatal(sink: &mut impl Write, problem: &str) -> io::Result<()> {
+pub fn write_fatal(sink: &mut impl Write, problem: fmt::Arguments<'_>) -> io::Result<()> {
     writeln!(
         sink,
         "fatal runtime error: {problem} (this is a bug in the Pinguer compiler)"
@@ -175,7 +176,9 @@ mod tests {
 
     #[test]
     fn broken_preconditions_are_reported_as_compiler_bugs() {
-        let text = report(|sink| write_fatal(sink, "invalid `char` value 0x110000"));
+        let value = 0x11_0000;
+        let text =
+            report(|sink| write_fatal(sink, format_args!("invalid `char` value {value:#x}")));
         assert_eq!(
             text,
             "fatal runtime error: invalid `char` value 0x110000 (this is a bug in the Pinguer compiler)\n"
