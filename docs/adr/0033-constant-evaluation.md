@@ -53,12 +53,14 @@ still traps at run time".
   compile-time error when it is certain to execute whenever the enclosing
   function runs, and traps at run time otherwise. Certain to execute means:
   in a statement of the function body or of a block nested in it only
-  through blocks, before any `return`, and not in the right operand of
-  `&&` or `||` whose left operand is not constant; the condition of an `if`
-  statement's first branch and of a `while` statement count as well. A
-  constant `&&` or `||` is evaluated as at run time, so its right operand
-  is certain to execute when the left one does not decide the result:
-  `true && 1 / 0 == 0` is reported, `false && 1 / 0 == 0` is not. Branches, loop bodies and later
+  through blocks, before any `return`, and not in a right operand of `&&`
+  or `||`, except among the constant operands that lead a chain of them:
+  those are evaluated as at run time, so a right operand among them is
+  certain to execute when the operands before it do not decide the result
+  (`true && 1 / 0 == 0` is reported, `false && 1 / 0 == 0` is not). The
+  condition of an `if` statement's first branch and of a `while` statement
+  count as well. Within an expression, subexpressions execute from left to
+  right, the operands of a chain as it folds from the left. Branches, loop bodies and later
   conditions do not. Nothing after an operation certain to trap is certain
   to execute, since the trap ends the run: only the first such operation of
   a function is reported.

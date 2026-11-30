@@ -2642,6 +2642,54 @@ mod folding {
     }
 
     #[test]
+    fn the_trap_that_happens_first_is_the_one_reported() {
+        // `1 / 0` executes before `1 << 64`, which therefore never does.
+        for (statement, code) in [
+            ("let b = 1 / 0 + (a + (1 << 64))", "P4021"),
+            ("let b = 1 / 0 * f(1 << 64)", "P4021"),
+            ("let b = a + 1 / 0 + f(1 << 64)", "P4021"),
+            ("let b = 1 / 0 == f(1 << 64)", "P4021"),
+            ("let b = f(a + f(1 << 64)) + f(1 / 0)", "P4022"),
+            ("let b = f(1 << 64, 1 / 0)", "P4022"),
+        ] {
+            let text = format!(
+                "func f(x: int) -> int {{\n    return x\n}}\nfunc main() {{\n    let a = 1\n    {statement}\n}}"
+            );
+            let checked = check(&text);
+            let codes: Vec<&str> = checked
+                .codes
+                .iter()
+                .map(String::as_str)
+                .filter(|code| code.starts_with("P402"))
+                .collect();
+            assert_eq!(codes, [code], "{statement}: {:?}", checked.messages);
+        }
+    }
+
+    #[test]
+    fn leading_constant_operands_of_logical_chains_are_evaluated_as_at_run_time() {
+        for (statement, codes) in [
+            ("let b = true && 1 / 0 == 0 && t", &["P4021"][..]),
+            ("let b = false || 1 / 0 == 0 || t", &["P4021"]),
+            ("let b = false && 1 / 0 == 0 && t", &[]),
+            ("let b = true || 1 / 0 == 0 || t", &[]),
+            ("let b = t && 1 / 0 == 0 && true", &[]),
+            // After an operand that is not constant, nothing is certain.
+            ("let b = true && t && 1 / 0 == 0", &[]),
+            ("let b = true && (t || 1 / 0 == 0)", &[]),
+        ] {
+            let text = format!("func main() {{\n    let t = true\n    {statement}\n}}");
+            assert_eq!(check(&text).codes, codes, "{statement}");
+        }
+    }
+
+    #[test]
+    fn operands_of_an_erroneous_constant_chain_may_still_trap() {
+        let checked = check("func main() {\n    let b = (1 / 0) + \"s\"\n}");
+        assert_eq!(checked.codes, ["P4005", "P4021"]);
+    }
+
+    #[test]
     fn right_operands_of_constant_logical_operators_execute_when_needed() {
         for (text, codes) in [
             ("let b = true && 1 / 0 == 0", &["P4021"][..]),

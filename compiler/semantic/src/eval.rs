@@ -6,6 +6,18 @@ use pinguer_source::Span;
 
 use crate::{Analyzer, SymbolKind, Type};
 
+/// A constant subexpression of a function body to evaluate, found by
+/// [`Analyzer::fold_certain`].
+enum Pending<'e> {
+    /// A place kept for the leading operands of a chain, which were not
+    /// constant.
+    Nothing,
+    /// An expression.
+    Expr(&'e ast::Expr),
+    /// The leading constant operands of a chain, with their operators.
+    Prefix(&'e ast::Expr, &'e [ast::BinaryOperand]),
+}
+
 /// The value of a constant expression.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -82,9 +94,26 @@ impl Analyzer<'_> {
     /// METAPROGRAMMING.md §1). An operation that is not certain to execute
     /// is not reported: it still traps at run time if it executes. Nor is
     /// anything after an operation certain to trap, which ends the run.
+    ///
+    /// The subexpressions are found first and evaluated afterwards, in the
+    /// order in which they execute, so that the first trap reported is the
+    /// first that would happen.
     pub(crate) fn fold_certain(&mut self, expr: &ast::Expr) {
-        if self.certain && !self.returned && !self.trapped && self.fold(expr) {
-            self.folded(|analyzer| analyzer.eval(expr));
+        if !self.certain || self.returned || self.trapped {
+            return;
+        }
+        let mut pending = Vec::new();
+        if self.fold(expr, &mut pending) {
+            pending.push(Pending::Expr(expr));
+        }
+        for item in pending {
+            match item {
+                Pending::Nothing => {}
+                Pending::Expr(expr) => self.folded(|analyzer| analyzer.eval(expr)),
+                Pending::Prefix(first, rest) => {
+                    self.folded(|analyzer| analyzer.chain(first, rest));
+                }
+            }
         }
     }
 
@@ -102,59 +131,92 @@ impl Analyzer<'_> {
 
     /// Returns `true` if `expr` is a constant expression. If it is not, its
     /// largest constant subexpressions that execute whenever it does are
-    /// evaluated: not the right operands of `&&` and `||`. In a chain,
-    /// which folds from the left (ADR-0028), the constant operands that
-    /// lead it are one such subexpression together with their operators:
-    /// `1 / 0 * a` is `(1 / 0) * a`.
-    fn fold(&mut self, expr: &ast::Expr) -> bool {
+    /// added to `pending`, in the order in which they execute.
+    ///
+    /// In a chain, which folds from the left (ADR-0028), the constant
+    /// operands that lead it are one such subexpression together with
+    /// their operators: `1 / 0 * a` is `(1 / 0) * a`. In a chain of `&&` or
+    /// `||`, only those leading operands can execute whenever the chain
+    /// does, and they are evaluated as at run time, which decides whether
+    /// each right operand among them executes; the operands after them do
+    /// not always execute. The walk only reads the analysis, so its cost is
+    /// linear in the size of the expression.
+    fn fold<'e>(&self, expr: &'e ast::Expr, pending: &mut Vec<Pending<'e>>) -> bool {
         match &expr.kind {
             ast::ExprKind::Literal(_) | ast::ExprKind::Name(_) => self.is_constant(expr),
             ast::ExprKind::Paren(inner)
             | ast::ExprKind::Unary { operand: inner, .. }
-            | ast::ExprKind::Cast { operand: inner, .. } => self.fold(inner),
+            | ast::ExprKind::Cast { operand: inner, .. } => self.fold(inner, pending),
             ast::ExprKind::Binary { first, rest } => {
                 let logical = rest
                     .first()
                     .is_some_and(|pair| matches!(pair.op, ast::BinaryOp::And | ast::BinaryOp::Or));
-                if logical {
-                    let constant = self.fold(first);
-                    if constant && rest.iter().all(|pair| self.is_constant(&pair.operand)) {
+                let operands =
+                    || std::iter::once(&**first).chain(rest.iter().map(|pair| &pair.operand));
+                // The place of the leading constant operands, which execute
+                // before anything that the later operands add.
+                let slot = pending.len();
+                pending.push(Pending::Nothing);
+                let mut leading = 0;
+                for (index, operand) in operands().enumerate() {
+                    let constant = if logical && index > 0 {
+                        // A right operand, which only a constant prefix can
+                        // make certain to execute.
+                        index == leading && self.is_constant(operand)
+                    } else {
+                        self.fold(operand, pending)
+                    };
+                    if constant && index == leading {
+                        leading += 1;
+                    } else if constant {
+                        pending.push(Pending::Expr(operand));
+                    } else if logical {
+                        break;
+                    }
+                }
+                if leading == rest.len() + 1 {
+                    pending.truncate(slot);
+                    if self.well_typed(first, rest) {
                         return true;
                     }
-                    if constant {
-                        self.folded(|analyzer| analyzer.eval(first));
+                    // A chain with an error has no value, but its operands
+                    // may still trap.
+                    if logical {
+                        pending.push(Pending::Expr(first));
+                    } else {
+                        pending.extend(operands().map(Pending::Expr));
                     }
                     return false;
                 }
-                let operands =
-                    || std::iter::once(&**first).chain(rest.iter().map(|pair| &pair.operand));
-                let constant: Vec<bool> = operands().map(|operand| self.fold(operand)).collect();
-                if constant.iter().all(|&constant| constant) {
-                    return true;
-                }
-                let leading = constant.iter().take_while(|&&constant| constant).count();
-                match leading {
-                    0 => {}
-                    1 => self.folded(|analyzer| analyzer.eval(first)),
-                    _ => self.folded(|analyzer| analyzer.chain(first, &rest[..leading - 1])),
-                }
-                for (operand, constant) in operands().zip(constant).skip(leading) {
-                    if constant {
-                        self.folded(|analyzer| analyzer.eval(operand));
-                    }
-                }
+                pending[slot] = match leading {
+                    0 => Pending::Nothing,
+                    1 => Pending::Expr(first),
+                    _ => Pending::Prefix(first, &rest[..leading - 1]),
+                };
                 false
             }
             ast::ExprKind::Call { args, .. } => {
                 for arg in args {
-                    if self.fold(arg) {
-                        self.folded(|analyzer| analyzer.eval(arg));
+                    if self.fold(arg, pending) {
+                        pending.push(Pending::Expr(arg));
                     }
                 }
                 false
             }
             ast::ExprKind::Member { .. } | ast::ExprKind::Error => false,
         }
+    }
+
+    /// Returns `true` if every operand of a chain has the type of the
+    /// first one and every operator applies to it; otherwise the chain has
+    /// an error, which has been reported.
+    fn well_typed(&self, first: &ast::Expr, rest: &[ast::BinaryOperand]) -> bool {
+        let Some(ty) = self.types[first.id.index()] else {
+            return false;
+        };
+        rest.iter().all(|pair| {
+            self.types[pair.operand.id.index()] == Some(ty) && crate::ops::applies(pair.op, ty)
+        })
     }
 
     /// Returns `true` if `expr` is a constant expression: literals and
@@ -182,9 +244,7 @@ impl Analyzer<'_> {
     /// comparison has the type `bool` even then (ADR-0034), but no value.
     fn chain(&mut self, first: &ast::Expr, rest: &[ast::BinaryOperand]) -> Option<Value> {
         let ty = self.types[first.id.index()]?;
-        if rest.iter().any(|pair| {
-            self.types[pair.operand.id.index()] != Some(ty) || !crate::ops::applies(pair.op, ty)
-        }) {
+        if !self.well_typed(first, rest) {
             return None;
         }
         let mut value = self.eval(first)?;
