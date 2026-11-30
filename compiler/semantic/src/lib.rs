@@ -56,7 +56,7 @@ impl Analysis {
     }
 
     /// Returns the symbol that `node` declares, or the one that the name
-    /// `node` is refers to.
+    /// `node` refers to.
     #[must_use]
     pub fn symbol_of(&self, node: ast::NodeId) -> Option<SymbolId> {
         self.symbol_of.get(node.index()).copied().flatten()
