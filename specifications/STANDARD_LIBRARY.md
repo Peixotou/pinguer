@@ -62,10 +62,21 @@ v0.1 provides a single module.
   * `bool`: `true` or `false`;
   * integers: decimal, with a leading `-` for negative values;
   * `char` and `string`: the UTF-8 encoding of the text, unmodified;
-  * floating-point: the shortest decimal representation that converts back to
-    the same value, using `inf`, `-inf` and `NaN` for special values, and
-    always containing a `.` or exponent for finite values (`1.0`, not `1`).
-    **Unresolved:** exact exponent formatting thresholds.
+  * floating-point: the shortest decimal digits that convert back to the
+    same value of the printed type (an `f32` is not widened to `f64`
+    first), with a leading `-` for negative values, negative zero included
+    (`-0.0`), and `inf`, `-inf` and `NaN` for the special values. Let *e* be
+    the decimal exponent of the first significant digit (0 for zero):
+    * when −4 ≤ *e* ≤ 15, the value is written in positional notation and
+      always contains a `.`: `1.0`, `0.0001`, `1234.5`,
+      `1000000000000000.0`;
+    * otherwise, the significant digits are written with a `.` after the
+      first one when there are several, followed by `e` and the exponent,
+      which has a `-` only when negative and no leading zeros: `1e16`,
+      `1.5e-7`, `-2.5e300`.
+
+    The representation does not depend on the platform or on locale
+    settings.
 * Output is buffered; buffers are flushed when the program ends normally and
   before a trap message is written.
 * A write error (for example a closed pipe) terminates the program with a
