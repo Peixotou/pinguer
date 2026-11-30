@@ -35,8 +35,8 @@ tokens
   │  pinguer_parser       syntax tree, syntax diagnostics      [implemented]
   ▼
 AST
-  │  semantic analysis    name resolution, type checking,      [not started]
-  │                       control-flow checks (returns, loops)
+  │  pinguer_semantic     name resolution, type checking,      [implemented]
+  │                       constants, control flow (returns, loops)
   ▼
 typed AST (AST + side tables)
   │  PIR lowering         typed control-flow graph              [not started]

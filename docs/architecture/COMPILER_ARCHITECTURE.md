@@ -23,8 +23,8 @@ reasoning behind the structure is in the [ADRs](../adr/README.md).
                 └─────────┬──────────┘
                           ▼
                 ┌────────────────────┐
-                │ semantic analysis  │ name resolution, type checking,       [planned: compiler/semantic,
-                │                    │ control-flow checks → side tables      compiler/types]
+                │ pinguer_semantic   │ name resolution, type checking,       [implemented]
+                │                    │ constants, control flow → side tables
                 └─────────┬──────────┘
                           ▼
                 ┌────────────────────┐
@@ -46,7 +46,7 @@ components in v0.1, and why ([ADR-0004](../adr/0004-intermediate-representations
 | Conventional stage | v0.1 treatment |
 |---|---|
 | Token stream | `Vec<Token>`; no separate abstraction is needed. |
-| Name resolution, semantic analysis, type checking | One semantic phase producing side tables; may become separate passes inside the same crate. |
+| Name resolution, semantic analysis, type checking | One crate, `pinguer_semantic`, whose passes produce side tables keyed by node IDs ([ADR-0031](../adr/0031-semantic-analysis-architecture.md)). |
 | High-level IR | Not needed yet; the typed AST serves. Introduced with desugaring-heavy features. |
 | Mid-level IR | PIR. |
 | Low-level IR | LLVM IR. |
@@ -64,6 +64,7 @@ Existing crates:
 | `compiler/lexer` | `pinguer_lexer` | Implemented | source, diagnostics |
 | `compiler/ast` | `pinguer_ast` | Implemented: syntax tree, node IDs, text rendering ([ADR-0028](../adr/0028-ast-representation.md)) | source |
 | `compiler/parser` | `pinguer_parser` | Implemented: tokens to AST, recovery and limits ([ADR-0027](../adr/0027-parser-architecture.md) to [ADR-0030](../adr/0030-parser-resource-limits.md)) | source, diagnostics, lexer, ast |
+| `compiler/semantic` | `pinguer_semantic` | Implemented: name resolution, type checking, constant evaluation and control-flow checks, recorded in symbols and side tables keyed by node IDs ([ADR-0031](../adr/0031-semantic-analysis-architecture.md) to [ADR-0035](../adr/0035-control-flow-analysis.md)) | source, diagnostics, ast |
 | `cli` | `pinguer_cli` (binary `pinguer`) | Partially implemented | all stages |
 
 Planned components. A directory is created together with its first real code
@@ -72,8 +73,6 @@ names below are the intended locations, not existing directories.
 
 | Directory | Phase | Role | Depends on |
 |---|---|---|---|
-| `compiler/semantic` | 03 | Name resolution, scopes, definite-return and `break`/`continue` checks, producing side tables keyed by AST node IDs | ast |
-| `compiler/types` | 03 | Type representation, literal typing and type checking ([TYPE_SYSTEM.md](../../specifications/TYPE_SYSTEM.md)). May be merged with `compiler/semantic` if the boundary proves artificial. | ast |
 | `compiler/ir` | 04 | PIR: typed, target-independent control-flow graph ([ADR-0004](../adr/0004-intermediate-representations.md)) | semantic |
 | `compiler/codegen` | 04 | PIR to textual LLVM IR, driving `clang` ([ADR-0003](../adr/0003-llvm-via-textual-ir-and-clang.md)) | ir |
 | `runtime` | 04 | Entry point, output buffering, number formatting and trap reporting; the implementation strategy is an open question in ADR-0003 | — |
@@ -103,8 +102,12 @@ Each stage reports as many independent errors as possible:
 * the parser synchronizes at statement and item boundaries (`NEWLINE`,
   `;`, `}`, and item keywords at the start of a line) and produces error
   nodes ([ADR-0029](../adr/0029-parser-error-recovery.md));
-* the type checker will assign an *error type* to ill-typed expressions and
-  suppress diagnostics that would only be consequences of earlier errors.
+* semantic analysis gives the *error type* to expressions whose type cannot
+  be determined and reports nothing about their uses, which would only be
+  consequences of earlier errors
+  ([ADR-0034](../adr/0034-semantic-error-propagation.md)); it also analyses
+  trees with error nodes, although `pinguer check` runs it only on files
+  without lexical or syntax errors.
 
 ### 3.3 Determinism
 
