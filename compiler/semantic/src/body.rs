@@ -138,7 +138,9 @@ impl<'a> Analyzer<'a> {
                         .with_code(code)
                         .with_primary(stmt.span, "not inside a `while` loop"),
                 );
-                false
+                // Leaves nothing, so that what follows is analysed as if the
+                // statement were not there and its own problems are reported.
+                true
             }
             ast::StmtKind::Expr(expr) => {
                 self.expr_stmt(expr);

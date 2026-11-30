@@ -1118,6 +1118,16 @@ mod statements {
     }
 
     #[test]
+    fn statements_after_misplaced_loop_control_are_still_analysed() {
+        // A trap certain to execute, and a missing return, are reported as
+        // they would be without the misplaced statement.
+        let checked = check("func main() {\n    break\n    let x = 1 / 0\n}");
+        assert_eq!(checked.codes, ["P4014", "P4021"]);
+        let checked = check("func f() -> int {\n    continue\n}");
+        assert_eq!(checked.codes, ["P4015", "P4016"]);
+    }
+
+    #[test]
     fn conditions_must_be_bool() {
         let checked = check(
             "func f(x: int, b: bool) {\n    if b {\n    } else if x < 1 {\n    }\n    while !b {\n    }\n}",
