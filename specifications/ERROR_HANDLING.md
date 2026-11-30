@@ -4,7 +4,10 @@ Status: section 2 (traps) is **Normative (v0.1)**. Section 1 is **Planned**
 (target v0.3, [ADR-0013](../docs/adr/0013-prefix-try.md),
 [ADR-0018](../docs/adr/0018-optional-operators.md)) except where marked
 **Unresolved**.
-Implementation: not started.
+Implementation: traps whose operands are constants are detected at compile
+time where they are certain to happen
+([ADR-0033](../docs/adr/0033-constant-evaluation.md)); run-time traps and
+error values are not started.
 
 Pinguer distinguishes two kinds of failure:
 
