@@ -35,10 +35,14 @@ complete.
   original rule, under which every `while` could complete, so that a
   function ending with `while true { … }` needed an unreachable `return`
   after it.
-* **Erroneous conditions.** A loop whose condition has an error, a
-  constant that traps included, is treated as one that cannot complete,
-  so that no missing return is reported in consequence of the error
-  (ADR-0034).
+* **Erroneous conditions.** Whether a loop can complete is unknown when an
+  error was reported in its condition, including a trap certain to
+  happen, or when its condition uses a constant that has no value because
+  of an error. The statements after it are analysed as reachable, but no
+  missing return is reported in consequence (ADR-0034): a missing return
+  is reported only when the end of the function is certainly reachable.
+  A constant condition whose trap is not reported, because it is not
+  certain to happen, is simply not `true`.
 * **Missing returns** are reported at the declared return type. The closing
   `}` of the body would be a better place, but the tree does not record
   whether it was written: in a file with syntax errors, the body's span may

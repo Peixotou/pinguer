@@ -93,6 +93,7 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         loops: Vec::new(),
         reachable: true,
         quiet: false,
+        quiet_trap: false,
         certain: false,
         returned: false,
         trapped: false,
@@ -135,6 +136,8 @@ struct Analyzer<'a> {
     /// Whether traps found by constant evaluation are not to be reported:
     /// set while a condition is evaluated a second time.
     quiet: bool,
+    /// Whether that evaluation trapped.
+    quiet_trap: bool,
     /// Whether the statement being analysed is in the body of its function
     /// or in blocks nested in it only through blocks, so that it executes
     /// whenever the function runs unless a `return` comes first.

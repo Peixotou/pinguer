@@ -6,6 +6,20 @@ use pinguer_source::Span;
 
 use crate::{Analyzer, SymbolKind, Type};
 
+/// What the condition of a loop says about whether the loop can complete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoopCondition {
+    /// A constant expression with the value `true`: the loop completes
+    /// only through a `break`.
+    Endless,
+    /// Any other condition without an error.
+    Ordinary,
+    /// A condition in which an error was reported, or a constant without
+    /// a value because of an error: whether the loop can complete is
+    /// unknown.
+    Erroneous,
+}
+
 /// A constant subexpression of a function body to evaluate, found by
 /// [`Analyzer::fold_certain`].
 enum Pending<'e> {
@@ -491,27 +505,37 @@ impl Analyzer<'_> {
     /// Reports an operation that traps.
     fn trap(&mut self, diagnostic: Diagnostic) {
         if self.quiet {
+            self.quiet_trap = true;
             return;
         }
         self.traps += 1;
         self.diagnostics.push(diagnostic);
     }
 
-    /// Returns `true` if a loop with the condition `cond` cannot complete
-    /// on its own: if `cond` is a constant expression with the value `true`
-    /// (LANGUAGE_SPECIFICATION.md §7). A condition with an error, including
-    /// a constant that traps or has no `bool` value, counts as well, so that
-    /// a missing return is not reported in consequence of it (ADR-0034).
-    /// The condition may already have been evaluated, so its traps are not
-    /// reported again.
-    pub(crate) fn endless_condition(&mut self, cond: &ast::Expr) -> bool {
-        if !self.is_constant(cond) {
-            return self.types[cond.id.index()] == Some(Type::Error);
+    /// Classifies the condition `cond` of a loop, which has been checked
+    /// and folded, `errors` being the number of errors before that
+    /// (LANGUAGE_SPECIFICATION.md §7, ADR-0035).
+    pub(crate) fn loop_condition(&mut self, cond: &ast::Expr, errors: usize) -> LoopCondition {
+        if self.diagnostics.error_count() > errors {
+            return LoopCondition::Erroneous;
         }
+        if !self.is_constant(cond) {
+            return LoopCondition::Ordinary;
+        }
+        // Evaluated again without reporting its traps a second time.
         self.quiet = true;
+        self.quiet_trap = false;
         let value = self.eval(cond);
         self.quiet = false;
-        !matches!(value, Some(Value::Bool(false)))
+        match value {
+            Some(Value::Bool(true)) => LoopCondition::Endless,
+            // A condition that traps at run time is not `true`.
+            None if self.quiet_trap => LoopCondition::Ordinary,
+            // Without a trap, a constant has no value only because of an
+            // error, such as one of the constants it uses.
+            None => LoopCondition::Erroneous,
+            Some(_) => LoopCondition::Ordinary,
+        }
     }
 }
 

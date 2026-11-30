@@ -3,7 +3,41 @@
 use pinguer_ast as ast;
 use pinguer_diagnostics::{Diagnostic, codes};
 
+use crate::eval::LoopCondition;
 use crate::{Analyzer, SymbolId, SymbolKind, Type};
+
+/// Whether control can continue after a statement (ADR-0035).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flow {
+    /// Control can continue.
+    Continues,
+    /// Control cannot continue: the statements after it are unreachable.
+    Ends,
+    /// It depends on a condition with an error: what follows is analysed
+    /// as reachable, but no missing return is reported because of it
+    /// (ADR-0034).
+    Unknown,
+}
+
+impl Flow {
+    /// The flow through `self` and then `next`.
+    fn then(self, next: Flow) -> Flow {
+        match (self, next) {
+            (Flow::Ends, _) | (_, Flow::Ends) => Flow::Ends,
+            (Flow::Unknown, _) | (_, Flow::Unknown) => Flow::Unknown,
+            (Flow::Continues, Flow::Continues) => Flow::Continues,
+        }
+    }
+
+    /// The flow through either `self` or `other`.
+    fn or(self, other: Flow) -> Flow {
+        match (self, other) {
+            (Flow::Continues, _) | (_, Flow::Continues) => Flow::Continues,
+            (Flow::Unknown, _) | (_, Flow::Unknown) => Flow::Unknown,
+            (Flow::Ends, Flow::Ends) => Flow::Ends,
+        }
+    }
+}
 
 impl<'a> Analyzer<'a> {
     /// Analyses the body of every function.
@@ -36,13 +70,13 @@ impl<'a> Analyzer<'a> {
         }
         // A function's parameters and the top level of its body form a
         // single scope (LANGUAGE_SPECIFICATION.md §5.1).
-        let completes = self.stmts(&func.body.stmts);
+        let flow = self.stmts(&func.body.stmts);
         self.locals.leave();
         let (ret, span) = self.ret;
         // Reported at the return type, which a function with one has: the
         // tree does not record whether the body's `}` was written, so its
         // span may end elsewhere in a file with syntax errors.
-        if completes && !matches!(ret, Type::Unit | Type::Error) {
+        if flow == Flow::Continues && !matches!(ret, Type::Unit | Type::Error) {
             let name = &func.name.name;
             self.diagnostics.push(
                 Diagnostic::error(format!("`{name}` can reach its end without returning a value"))
@@ -58,37 +92,38 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn block(&mut self, block: &'a ast::Block) -> bool {
+    fn block(&mut self, block: &'a ast::Block) -> Flow {
         self.locals.enter();
-        let completes = self.stmts(&block.stmts);
+        let flow = self.stmts(&block.stmts);
         self.locals.leave();
-        completes
+        flow
     }
 
     /// Analyses a sequence of statements, all of them, and returns whether
     /// control can reach its end: not if one of them cannot complete. A
     /// statement after one that cannot complete is unreachable.
-    fn stmts(&mut self, stmts: &'a [ast::Stmt]) -> bool {
+    fn stmts(&mut self, stmts: &'a [ast::Stmt]) -> Flow {
         let reachable = self.reachable;
-        let mut completes = true;
+        let mut flow = Flow::Continues;
         for stmt in stmts {
-            self.reachable = reachable && completes;
-            completes &= self.stmt(stmt);
+            self.reachable = reachable && flow != Flow::Ends;
+            flow = flow.then(self.stmt(stmt));
         }
         self.reachable = reachable;
-        completes
+        flow
     }
 
     /// Analyses a statement and returns whether control can continue after
     /// it (ADR-0035): not after `return`, `break` or `continue`, nor after
     /// an `if` with an `else` none of whose branches can complete, nor after
     /// a `while` loop whose condition is a constant `true` and that no
-    /// reachable `break` exits.
-    fn stmt(&mut self, stmt: &'a ast::Stmt) -> bool {
+    /// reachable `break` exits. After a loop whose condition has an error,
+    /// it is unknown.
+    fn stmt(&mut self, stmt: &'a ast::Stmt) -> Flow {
         match &stmt.kind {
             ast::StmtKind::Binding(binding) => {
                 self.local_binding(binding, stmt.id);
-                true
+                Flow::Continues
             }
             ast::StmtKind::Assign {
                 target,
@@ -97,10 +132,16 @@ impl<'a> Analyzer<'a> {
                 value,
             } => {
                 self.assignment(stmt.id, target, *op, *op_span, value);
-                true
+                Flow::Continues
             }
             ast::StmtKind::If(if_stmt) => {
-                let mut completes = if_stmt.else_block.is_none();
+                // Without an `else`, control continues when no condition
+                // holds.
+                let mut flow = if if_stmt.else_block.is_none() {
+                    Flow::Continues
+                } else {
+                    Flow::Ends
+                };
                 // Only the first condition executes whenever the statement
                 // does.
                 let certain = self.certain;
@@ -108,24 +149,30 @@ impl<'a> Analyzer<'a> {
                     self.condition(&branch.cond);
                     self.fold_certain(&branch.cond);
                     self.certain = false;
-                    completes |= self.block(&branch.block);
+                    flow = flow.or(self.block(&branch.block));
                 }
                 if let Some(block) = &if_stmt.else_block {
-                    completes |= self.block(block);
+                    flow = flow.or(self.block(block));
                 }
                 self.certain = certain;
-                completes
+                flow
             }
             ast::StmtKind::While { cond, body } => {
+                let errors = self.diagnostics.error_count();
                 self.condition(cond);
                 self.fold_certain(cond);
-                let forever = self.endless_condition(cond);
+                let condition = self.loop_condition(cond, errors);
                 let certain = std::mem::replace(&mut self.certain, false);
                 self.loops.push(false);
                 self.block(body);
                 let exited = self.loops.pop().unwrap_or(false);
                 self.certain = certain;
-                !forever || exited
+                match condition {
+                    _ if exited => Flow::Continues,
+                    LoopCondition::Endless => Flow::Ends,
+                    LoopCondition::Erroneous => Flow::Unknown,
+                    LoopCondition::Ordinary => Flow::Continues,
+                }
             }
             ast::StmtKind::Break | ast::StmtKind::Continue if self.loops.is_empty() => {
                 let (code, keyword) = if stmt.kind == ast::StmtKind::Break {
@@ -140,11 +187,11 @@ impl<'a> Analyzer<'a> {
                 );
                 // Leaves nothing, so that what follows is analysed as if the
                 // statement were not there and its own problems are reported.
-                true
+                Flow::Continues
             }
             ast::StmtKind::Expr(expr) => {
                 self.expr_stmt(expr);
-                true
+                Flow::Continues
             }
             ast::StmtKind::Return(Some(expr)) => {
                 let (ret, span) = self.ret;
@@ -153,7 +200,7 @@ impl<'a> Analyzer<'a> {
                 self.require(ret, found, expr.span, reason);
                 self.fold_certain(expr);
                 self.returned = true;
-                false
+                Flow::Ends
             }
             ast::StmtKind::Return(None) if !matches!(self.ret.0, Type::Unit | Type::Error) => {
                 let (ret, span) = self.ret;
@@ -167,12 +214,12 @@ impl<'a> Analyzer<'a> {
                 }
                 self.diagnostics.push(diagnostic);
                 self.returned = true;
-                false
+                Flow::Ends
             }
             ast::StmtKind::Block(block) => self.block(block),
             ast::StmtKind::Return(None) => {
                 self.returned = true;
-                false
+                Flow::Ends
             }
             ast::StmtKind::Break => {
                 if self.reachable
@@ -180,10 +227,10 @@ impl<'a> Analyzer<'a> {
                 {
                     *exited = true;
                 }
-                false
+                Flow::Ends
             }
-            ast::StmtKind::Continue => false,
-            ast::StmtKind::Error => true,
+            ast::StmtKind::Continue => Flow::Ends,
+            ast::StmtKind::Error => Flow::Continues,
         }
     }
 

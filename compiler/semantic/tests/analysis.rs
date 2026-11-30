@@ -2807,14 +2807,51 @@ mod loops {
     fn an_erroneous_condition_causes_no_missing_return() {
         // Whether the loop could complete is unknown: only the error in the
         // condition is reported (ADR-0034).
-        for text in [
-            "func f() -> int {\n    while missing {\n    }\n}",
-            "func f() -> int {\n    while 1 / 0 == 0 {\n    }\n}",
-            "const T = 1 / 0 == 0\nfunc f() -> int {\n    while T {\n    }\n}",
+        for (text, code) in [
+            ("func f() -> int {\n    while missing {\n    }\n}", "P3004"),
+            (
+                "func f() -> int {\n    while missing == 1 {\n    }\n}",
+                "P3004",
+            ),
+            ("func f(x: int) -> int {\n    while x {\n    }\n}", "P4001"),
+            (
+                "func f() -> int {\n    while 1 / 0 == 0 {\n    }\n}",
+                "P4021",
+            ),
+            (
+                "const T = 1 / 0 == 0\nfunc f() -> int {\n    while T {\n    }\n}",
+                "P4021",
+            ),
         ] {
-            let found = codes(text);
-            assert_eq!(found.len(), 1, "{text:?}: {found:?}");
-            assert_ne!(found[0], "P4016", "{text:?}");
+            assert_eq!(codes(text), [code], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn statements_after_a_loop_with_an_erroneous_condition_are_analysed() {
+        for (text, expected) in [
+            (
+                "func main() {\n    while missing {\n    }\n    let x = 1 / 0\n}",
+                ["P3004", "P4021"],
+            ),
+            (
+                "func main() {\n    while 1 {\n    }\n    let x = 1 / 0\n}",
+                ["P4001", "P4021"],
+            ),
+        ] {
+            assert_eq!(codes(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_condition_that_traps_where_not_reported_is_not_true() {
+        // After a `return` the trap is left to run time, and the loop,
+        // whose condition is not a constant `true`, can complete.
+        for text in [
+            "func f(b: bool) -> int {\n    if b {\n        return 1\n    }\n    while 1 / 0 == 0 {\n    }\n}",
+            "func f(b: bool) -> int {\n    if b {\n        return 1\n    } else {\n        while 300 as u8 == 44 {\n        }\n    }\n}",
+        ] {
+            assert_eq!(codes(text), ["P4016"], "{text:?}");
         }
     }
 
