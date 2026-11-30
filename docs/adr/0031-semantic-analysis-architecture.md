@@ -61,7 +61,10 @@ checker and its consumers.
   the number of bindings. Scopes leave no trace in the result; a reference
   records the symbol it resolved to.
 * **Determinism.** Maps are only looked up, never iterated to produce
-  output; symbols and diagnostics follow source order.
+  output. Symbols are numbered in the order in which the passes meet the
+  declarations, and diagnostics are reported pass by pass, each pass in
+  source order except the constants, which are checked in dependency
+  order.
 * **Errors.** An analysis with errors still returns complete tables: nodes
   that could not be typed have the error type (ADR-0034).
 

@@ -17,7 +17,8 @@ Decision record: [ADR-0010](../adr/0010-cli-exposes-only-implemented-commands.md
 flow and constant evaluation) only on a file without lexical or syntax
 errors: after those, it would mostly report consequences of the parser's
 recovery, such as uses of names whose declarations could not be parsed.
-Its exit status is 0 when the file has no errors and 1 otherwise.
+Its exit status is 0 when the file has no errors and 1 when it has some;
+a usage error exits with status 2 (§4).
 
 `debug tokens` output, one line per token, tab-separated:
 
