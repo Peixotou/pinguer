@@ -72,14 +72,15 @@ fn help_lists_available_and_planned_commands() {
         );
         assert!(text.contains("debug tokens <file>"), "{text}");
         assert!(text.contains("debug ast <file>"), "{text}");
-        assert!(text.contains("new, init, run, build, check, test, fmt, lint, doc, add, remove"));
+        assert!(text.contains("check <file>"), "{text}");
+        assert!(text.contains("new, init, run, build, test, fmt, lint, doc, add, remove"));
     }
 }
 
 #[test]
 fn planned_commands_report_that_they_are_unavailable() {
     for command in [
-        "new", "init", "run", "build", "check", "test", "fmt", "lint", "doc", "add", "remove",
+        "new", "init", "run", "build", "test", "fmt", "lint", "doc", "add", "remove",
     ] {
         let output = pinguer(&[command, "hello.pgr"]);
         assert_eq!(output.status.code(), Some(3), "{command}");
@@ -655,4 +656,146 @@ fn invalid_utf8_offset_excludes_the_byte_order_mark() {
     assert!(text.starts_with("error[P0002]: cannot load `"), "{text}");
     // The same offset as without the mark, as LEXICAL_STRUCTURE.md §1 requires.
     assert!(text.contains("invalid byte at offset 12"), "{text}");
+}
+
+#[test]
+fn check_accepts_valid_programs() {
+    for path in [
+        "hello.pgr",
+        "../../../examples/hello.pgr",
+        "../../../examples/fibonacci.pgr",
+    ] {
+        let output = pinguer(&["check", path]);
+        assert_eq!(output.status.code(), Some(0), "{path}: {}", stderr(&output));
+        assert!(output.stdout.is_empty(), "{path}");
+        assert!(output.stderr.is_empty(), "{path}");
+    }
+}
+
+#[test]
+fn check_reports_semantic_errors() {
+    let output = pinguer(&["check", "semantic_errors.pgr"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let expected = "\
+error[P4001]: expected `bool`, found `i64`
+ --> semantic_errors.pgr:4:19
+  |
+4 |     let x: bool = 1
+  |            ---- expected because of this annotation
+  |                   ^ this has type `i64`
+
+error[P3004]: undefined name `y`
+ --> semantic_errors.pgr:5:16
+  |
+5 |     io.println(y)
+  |                ^ not declared in this scope
+
+error: aborting due to 2 previous errors
+";
+    assert_eq!(stderr(&output), expected);
+}
+
+#[test]
+fn check_emits_json_diagnostics() {
+    let output = pinguer(&[
+        "check",
+        "semantic_errors.pgr",
+        "--diagnostic-format",
+        "json",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = stderr(&output);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[0].starts_with(
+        r#"{"format_version":1,"severity":"error","code":"P4001","message":"expected `bool`, found `i64`""#
+    ));
+    assert!(lines[0].contains(r#""line_start":4,"column_start":19"#));
+    assert!(lines[1].contains(r#""code":"P3004""#));
+}
+
+#[test]
+fn check_reports_only_lexical_and_syntax_errors_when_there_are_some() {
+    let dir = TempDir::new("check-syntax");
+    // `x: bool = 1` would be a type error, and `y` an undefined name.
+    let path = dir.file(
+        "syntax.pgr",
+        b"func main() {\n    let x: bool = 1\n    let = y\n}\n",
+    );
+    let output = pinguer(&["check", path.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = stderr(&output);
+    assert!(text.contains("error[P2002]"), "{text}");
+    assert!(
+        !text.contains("error[P3") && !text.contains("error[P4"),
+        "{text}"
+    );
+    for fixture in ["lexical_errors.pgr", "syntax_errors.pgr"] {
+        let output = pinguer(&["check", fixture]);
+        assert_eq!(output.status.code(), Some(1), "{fixture}");
+        let text = stderr(&output);
+        assert!(
+            !text.contains("error[P3") && !text.contains("error[P4"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn check_requires_an_entry_point() {
+    let dir = TempDir::new("check-main");
+    let path = dir.file("library.pgr", b"func f() {\n}\n");
+    let output = pinguer(&["check", path.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    let text = stderr(&output);
+    assert!(
+        text.starts_with("error[P3009]: no `main` function\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn check_handles_nesting_at_the_limit_and_beyond() {
+    let dir = TempDir::new("check-nesting");
+    for (levels, status) in [(256, 0), (10_000, 1)] {
+        let text = format!(
+            "const X = {}1{}\nfunc main() {{\n}}\n",
+            "(".repeat(levels),
+            ")".repeat(levels)
+        );
+        let path = dir.file("deep.pgr", text.as_bytes());
+        let output = pinguer(&["check", path.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(status), "{levels}");
+        let text = stderr(&output);
+        assert_eq!(text.matches("error[").count(), status as usize, "{text}");
+    }
+}
+
+#[test]
+fn check_usage_errors() {
+    for (args, message) in [
+        (&["check"][..], "missing source file for `check`"),
+        (
+            &["check", "a.pgr", "b.pgr"],
+            "`check` accepts exactly one file",
+        ),
+        (&["check", "--fast", "a.pgr"], "unknown option `--fast`"),
+        (
+            &["check", "a.pgr", "--diagnostic-format=xml"],
+            "invalid diagnostic format `xml`",
+        ),
+    ] {
+        let output = pinguer(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(
+            stderr(&output).contains(message),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    }
+    let output = pinguer(&["check", "missing.pgr"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).starts_with("error[P0001]: cannot load `missing.pgr`"));
 }

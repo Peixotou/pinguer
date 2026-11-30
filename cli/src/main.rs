@@ -38,7 +38,7 @@ mod status {
 
 /// Commands that are part of the planned CLI but not implemented yet.
 const PLANNED_COMMANDS: &[&str] = &[
-    "new", "init", "run", "build", "check", "test", "fmt", "lint", "doc", "add", "remove",
+    "new", "init", "run", "build", "test", "fmt", "lint", "doc", "add", "remove",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,14 +195,13 @@ fn run(args: &[OsString], output: &mut Output) -> u8 {
             output.out(&format!("pinguer {VERSION}\n"));
             status::SUCCESS
         }
+        "check" => check(rest, output),
         "debug" => debug(rest, output),
         planned if PLANNED_COMMANDS.contains(&planned) => {
             let diagnostic = Diagnostic::error(format!(
                 "`pinguer {planned}` is not available in Pinguer {VERSION}"
             ))
-            .with_note(
-                "this version implements source loading, lexical analysis, parsing and diagnostics only",
-            )
+            .with_note("this version checks programs for errors but does not generate code")
             .with_note("see ROADMAP.md for when this command is planned");
             output.diagnostic(&SourceMap::new(), &diagnostic);
             status::UNAVAILABLE
@@ -221,6 +220,7 @@ Usage: pinguer <command> [options]
 Commands:
   help                  Print this help message
   version               Print version information
+  check <file>          Report the errors in a source file
   debug tokens <file>   Print the token stream of a source file
   debug ast <file>      Print the syntax tree of a source file
 
@@ -231,7 +231,7 @@ Options:
   -h, --help            Print this help message
   -V, --version         Print version information
 
-Options for `debug tokens` and `debug ast`:
+Options for `check`, `debug tokens` and `debug ast`:
   --diagnostic-format <human|json>
                         How to print diagnostics (default: human). Errors in
                         any command line that contains it are printed in the
@@ -255,13 +255,13 @@ fn debug(args: &[OsString], output: &mut Output) -> u8 {
     }
 }
 
-/// Parses the arguments of `debug <command>`, which takes one source file
-/// and `--diagnostic-format`, and returns the file, or the status of the
-/// usage error it reported. Options are compared as text; an argument that
+/// Parses the arguments of `command`, which takes one source file and
+/// `--diagnostic-format`, and returns the file, or the status of the usage
+/// error it reported. Options are compared as text; an argument that
 /// is not valid Unicode can only be the file name, which is passed to the
 /// operating system unchanged. `--diagnostic-format` is only validated
 /// here; [`requested_format`] has already applied it.
-fn debug_source_path<'a>(
+fn source_path<'a>(
     command: &str,
     args: &'a [OsString],
     output: &mut Output,
@@ -294,13 +294,13 @@ fn debug_source_path<'a>(
             // names starting with `-` must be written as `./-name`.
             return Err(output.usage_error(&format!("unknown option `{}`", arg.display())));
         } else if path.is_some() {
-            return Err(output.usage_error(&format!("`debug {command}` accepts exactly one file")));
+            return Err(output.usage_error(&format!("`{command}` accepts exactly one file")));
         } else {
             path = Some(arg);
         }
         index += 1;
     }
-    path.ok_or_else(|| output.usage_error(&format!("missing source file for `debug {command}`")))
+    path.ok_or_else(|| output.usage_error(&format!("missing source file for `{command}`")))
 }
 
 /// Loads the source file at `path` into `map`. If it cannot be loaded, the
@@ -322,9 +322,34 @@ fn load_source(
     }
 }
 
+/// `check <file>`: reports the errors in a source file without generating
+/// code. Semantic analysis runs only on a file free of lexical and syntax
+/// errors: after those, it would mostly report consequences of the
+/// recovery, such as uses of names whose declarations could not be parsed.
+fn check(args: &[OsString], output: &mut Output) -> u8 {
+    let path = match source_path("check", args, output) {
+        Ok(path) => path,
+        Err(status) => return status,
+    };
+    let mut map = SourceMap::new();
+    let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
+    let Some(file) = load_source(&mut map, path, &mut diagnostics, output) else {
+        return status::COMPILE_ERROR;
+    };
+
+    let source = map.file(file);
+    let tokens = pinguer_lexer::tokenize(file, source.text(), &mut diagnostics);
+    let tree = pinguer_parser::parse(file, source.text(), tokens, &mut diagnostics);
+    if !diagnostics.has_errors() {
+        let _analysis = pinguer_semantic::analyze(&tree, &mut diagnostics);
+    }
+    output.diagnostics(&map, &diagnostics);
+    finish(&diagnostics)
+}
+
 /// `debug tokens <file>`: prints the token stream of a source file.
 fn debug_tokens(args: &[OsString], output: &mut Output) -> u8 {
-    let path = match debug_source_path("tokens", args, output) {
+    let path = match source_path("debug tokens", args, output) {
         Ok(path) => path,
         Err(status) => return status,
     };
@@ -353,7 +378,7 @@ fn debug_tokens(args: &[OsString], output: &mut Output) -> u8 {
 /// printed even when the file has errors, so that recovery can be
 /// inspected.
 fn debug_ast(args: &[OsString], output: &mut Output) -> u8 {
-    let path = match debug_source_path("ast", args, output) {
+    let path = match source_path("debug ast", args, output) {
         Ok(path) => path,
         Err(status) => return status,
     };

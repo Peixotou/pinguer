@@ -17,6 +17,7 @@ dependencies = [
  "pinguer_diagnostics",
  "pinguer_lexer",
  "pinguer_parser",
+ "pinguer_semantic",
  "pinguer_source",
 ]
 

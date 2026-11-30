@@ -9,8 +9,15 @@ Decision record: [ADR-0010](../adr/0010-cli-exposes-only-implemented-commands.md
 |---|---|
 | `pinguer help`, `pinguer --help`, `pinguer -h`, `pinguer` | Print usage. |
 | `pinguer version`, `pinguer --version`, `pinguer -V` | Print `pinguer 0.1.0-dev`. |
+| `pinguer check <file> [--diagnostic-format human\|json]` | Report the errors of a source file without generating code: lexical, syntax and semantic errors. Prints nothing when there are none. |
 | `pinguer debug tokens <file> [--diagnostic-format human\|json]` | Print the token stream of a file, one token per line, followed by any diagnostics. For compiler development; the output format is **not stable**. |
 | `pinguer debug ast <file> [--diagnostic-format human\|json]` | Print the syntax tree of a file, one node per line, followed by any diagnostics. For compiler development; the output format is **not stable**. |
+
+`check` runs semantic analysis (name resolution, type checking, control
+flow and constant evaluation) only on a file without lexical or syntax
+errors: after those, it would mostly report consequences of the parser's
+recovery, such as uses of names whose declarations could not be parsed.
+Its exit status is 0 when the file has no errors and 1 otherwise.
 
 `debug tokens` output, one line per token, tab-separated:
 
@@ -46,7 +53,6 @@ Each of these is recognised today and exits with status 3 and an explanation.
 
 | Command | Purpose | Planned for |
 |---|---|---|
-| `check <file>` | Report all errors without generating code | Phase 03 |
 | `build <file>` | Compile to a native executable | Phase 04 |
 | `run <file>` | Build and run | Phase 04 |
 | `new <name>`, `init` | Create a package | After packages exist |
