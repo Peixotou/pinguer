@@ -9,3 +9,4 @@
 compile_error!("every v0.1 target is 64-bit (ABI.md §5.1)");
 
 pub mod format;
+pub mod output;
