@@ -4,13 +4,14 @@
 //! This test has no harness: run without the environment variable
 //! `PINGUER_RT_SCENARIO`, it starts itself once per scenario with the
 //! variable set, as a generated program would run: `pinguer_rt_start`,
-//! the scenario's calls, `pinguer_rt_finish`. It then checks the child's
+//! the scenario's calls, `pinguer_rt_finish`, and the C library's `exit`
+//! with its result, as when a C `main` returns. It then checks the child's
 //! standard output, standard error and exit status.
 // The test calls the interface as generated code does, through its unsafe
 // functions, and prints its own results.
 #![allow(unsafe_code, clippy::print_stdout, clippy::print_stderr)]
 
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::process::{Command, ExitCode, Output, Stdio};
 
 use pinguer_runtime::abi::*;
@@ -95,6 +96,11 @@ fn child(name: &str) -> i32 {
         }
         "trap" | "trap at" | "trap with a failed flush" => {
             print_str(b"before");
+            if name == "trap with a failed flush" {
+                // Waits until the parent has closed the reading end of
+                // standard output, so that flushing "before" fails.
+                let _ = std::io::stdin().read(&mut [0]);
+            }
             let location = (name == "trap at").then_some(("m\u{e9}dia.pgr".as_bytes(), 3, 9));
             trap(1, location);
         }
@@ -173,10 +179,12 @@ fn run(name: &str, kind: Option<u32>) -> Output {
 }
 
 /// Runs the scenario `name` with standard output a pipe whose reading end
-/// is closed at once.
+/// is closed at once, and then writes a byte to its standard input, which
+/// a scenario can wait for.
 fn run_with_closed_stdout(name: &str) -> Output {
     let mut child = Command::new(std::env::current_exe().unwrap_or_default())
         .env(SCENARIO, name)
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -185,6 +193,10 @@ fn run_with_closed_stdout(name: &str) -> Output {
             std::process::exit(1)
         });
     drop(child.stdout.take());
+    if let Some(mut stdin) = child.stdin.take() {
+        // A scenario that does not read it may have ended already.
+        let _ = stdin.write_all(b"x");
+    }
     let mut stderr = Vec::new();
     if let Some(mut pipe) = child.stderr.take() {
         let _ = pipe.read_to_end(&mut stderr);
@@ -352,9 +364,21 @@ fn broken_preconditions_abort() -> Check {
     Ok(())
 }
 
+/// Ends the process as a C `main` returning `status` does, through the C
+/// library's `exit`. Unlike `std::process::exit`, it does not flush the
+/// standard library's own buffer of standard output, so the output gets
+/// out only if the runtime flushed it.
+fn c_exit(status: i32) -> ! {
+    unsafe extern "C" {
+        fn exit(status: std::ffi::c_int) -> !;
+    }
+    // SAFETY: `exit` has no precondition, and the process has one thread.
+    unsafe { exit(status) }
+}
+
 fn main() -> ExitCode {
     if let Ok(name) = std::env::var(SCENARIO) {
-        std::process::exit(child(&name));
+        c_exit(child(&name));
     }
     // Platform-specific checks are added below, on Unix only.
     #[cfg_attr(not(unix), allow(unused_mut))]
