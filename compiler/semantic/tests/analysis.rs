@@ -2777,6 +2777,8 @@ mod loops {
             // A `break` that cannot be reached exits nothing.
             "    while true {\n        return 1\n        break\n    }",
             "    while true {\n        {\n            continue\n        }\n        break\n    }",
+            // Nor does one in a block that cannot be reached.
+            "    while true {\n        continue\n        {\n            break\n        }\n    }",
         ] {
             let text = format!("const T = true\nfunc f(b: bool) -> int {{\n{body}\n}}");
             assert!(codes(&text).is_empty(), "{body}: {:?}", codes(&text));
