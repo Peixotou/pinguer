@@ -73,6 +73,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 - Behavioural, stack-limit and robustness tests for the analysis,
   `check` tests for the CLI, semantic scalability tests, and a semantic
   phase and per-node memory of the analysis in the benchmark.
+- `pinguer_runtime`, the runtime support library (ADR-0036): the C
+  interface of `specifications/ABI.md` §5, buffered standard output, the
+  textual representation of every printable type, trap reports with exit
+  status 101 and write errors with status 74, built as a static library
+  and tested in child processes.
+- `pinguer_driver`, the compiler driver (ADR-0037): the front-end pipeline
+  that `pinguer check` now uses, the checked `Program` for later stages,
+  the six v0.1 targets and the naming and checking of executable paths.
+- Specified decisions of the maintainer: a `while` loop whose condition is
+  a constant `true` cannot complete without a reachable `break`; the
+  notation of printed floating-point values; the reports and exit status
+  of traps; write errors on standard output.
+- Phase 04 is divided into 04A (runtime and driver) and 04B (PIR, code
+  generation, `build` and `run`).
 
 ### Fixed
 
