@@ -22,7 +22,8 @@ impl<'a> Analyzer<'a> {
                 Some(ret.span),
             )
         });
-        self.loops = 0;
+        self.loops.clear();
+        self.reachable = true;
         self.certain = true;
         self.returned = false;
         self.trapped = false;
@@ -65,19 +66,24 @@ impl<'a> Analyzer<'a> {
     }
 
     /// Analyses a sequence of statements, all of them, and returns whether
-    /// control can reach its end: not if one of them cannot complete.
+    /// control can reach its end: not if one of them cannot complete. A
+    /// statement after one that cannot complete is unreachable.
     fn stmts(&mut self, stmts: &'a [ast::Stmt]) -> bool {
+        let reachable = self.reachable;
         let mut completes = true;
         for stmt in stmts {
+            self.reachable = reachable && completes;
             completes &= self.stmt(stmt);
         }
+        self.reachable = reachable;
         completes
     }
 
     /// Analyses a statement and returns whether control can continue after
     /// it (ADR-0035): not after `return`, `break` or `continue`, nor after
-    /// an `if` with an `else` none of whose branches can complete. A
-    /// `while` loop can always complete.
+    /// an `if` with an `else` none of whose branches can complete, nor after
+    /// a `while` loop whose condition is a constant `true` and that no
+    /// reachable `break` exits.
     fn stmt(&mut self, stmt: &'a ast::Stmt) -> bool {
         match &stmt.kind {
             ast::StmtKind::Binding(binding) => {
@@ -113,14 +119,15 @@ impl<'a> Analyzer<'a> {
             ast::StmtKind::While { cond, body } => {
                 self.condition(cond);
                 self.fold_certain(cond);
+                let forever = self.constant_condition(cond) == Some(true);
                 let certain = std::mem::replace(&mut self.certain, false);
-                self.loops += 1;
+                self.loops.push(false);
                 self.block(body);
-                self.loops -= 1;
+                let exited = self.loops.pop().unwrap_or(false);
                 self.certain = certain;
-                true
+                !forever || exited
             }
-            ast::StmtKind::Break | ast::StmtKind::Continue if self.loops == 0 => {
+            ast::StmtKind::Break | ast::StmtKind::Continue if self.loops.is_empty() => {
                 let (code, keyword) = if stmt.kind == ast::StmtKind::Break {
                     (codes::BREAK_OUTSIDE_LOOP, "break")
                 } else {
@@ -165,7 +172,15 @@ impl<'a> Analyzer<'a> {
                 self.returned = true;
                 false
             }
-            ast::StmtKind::Break | ast::StmtKind::Continue => false,
+            ast::StmtKind::Break => {
+                if self.reachable
+                    && let Some(exited) = self.loops.last_mut()
+                {
+                    *exited = true;
+                }
+                false
+            }
+            ast::StmtKind::Continue => false,
             ast::StmtKind::Error => true,
         }
     }

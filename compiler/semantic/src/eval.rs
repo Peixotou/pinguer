@@ -99,7 +99,7 @@ impl Analyzer<'_> {
     /// order in which they execute, so that the first trap reported is the
     /// first that would happen.
     pub(crate) fn fold_certain(&mut self, expr: &ast::Expr) {
-        if !self.certain || self.returned || self.trapped {
+        if !self.certain || !self.reachable || self.returned || self.trapped {
             return;
         }
         let mut pending = Vec::new();
@@ -490,8 +490,27 @@ impl Analyzer<'_> {
 
     /// Reports an operation that traps.
     fn trap(&mut self, diagnostic: Diagnostic) {
+        if self.quiet {
+            return;
+        }
         self.traps += 1;
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Returns the value of a condition that is a constant expression,
+    /// which it may already have been evaluated as, so its traps are not
+    /// reported again. `None` if it is not constant, has an error or traps.
+    pub(crate) fn constant_condition(&mut self, cond: &ast::Expr) -> Option<bool> {
+        if !self.is_constant(cond) {
+            return None;
+        }
+        self.quiet = true;
+        let value = self.eval(cond);
+        self.quiet = false;
+        match value {
+            Some(Value::Bool(value)) => Some(value),
+            _ => None,
+        }
     }
 }
 

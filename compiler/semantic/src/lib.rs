@@ -90,7 +90,9 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         locals: scope::Locals::default(),
         builtins: [None; 2],
         ret: (Type::Unit, None),
-        loops: 0,
+        loops: Vec::new(),
+        reachable: true,
+        quiet: false,
         certain: false,
         returned: false,
         trapped: false,
@@ -124,9 +126,15 @@ struct Analyzer<'a> {
     /// The return type of the function being analysed, and the span where
     /// it is written.
     ret: (Type, Option<pinguer_source::Span>),
-    /// The number of `while` loops that enclose the statement being
-    /// analysed.
-    loops: u32,
+    /// The `while` loops that enclose the statement being analysed, from
+    /// the outermost, each with whether a reachable `break` exits it.
+    loops: Vec<bool>,
+    /// Whether the statement being analysed is reachable
+    /// (LANGUAGE_SPECIFICATION.md §7).
+    reachable: bool,
+    /// Whether traps found by constant evaluation are not to be reported:
+    /// set while a condition is evaluated a second time.
+    quiet: bool,
     /// Whether the statement being analysed is in the body of its function
     /// or in blocks nested in it only through blocks, so that it executes
     /// whenever the function runs unless a `return` comes first.

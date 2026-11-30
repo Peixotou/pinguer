@@ -1161,9 +1161,9 @@ mod returns {
             "    if b {\n        return 1\n    }",
             "    if b {\n        return 1\n    } else if !b {\n        return 2\n    }",
             "    if b {\n        return 1\n    } else {\n    }",
-            // A loop can always complete, `while true` included.
-            "    while true {\n        return 1\n    }",
-            "    while b {\n        break\n    }",
+            // A loop that can complete (see the module `loops`).
+            "    while b {\n        return 1\n    }",
+            "    while true {\n        if b {\n            break\n        }\n    }",
         ] {
             assert_eq!(codes(body), ["P4016"], "{body}");
         }
@@ -2742,5 +2742,72 @@ mod folding {
         let checked = check("const C: i8 = 100\nfunc main() {\n    let x = C + C\n}");
         assert_eq!(checked.codes, ["P4020"]);
         assert_eq!(checked.labelled, ["+"]);
+    }
+}
+
+mod loops {
+    use super::*;
+
+    fn codes(text: &str) -> Vec<String> {
+        check(text).codes
+    }
+
+    #[test]
+    fn a_constant_true_loop_without_break_cannot_complete() {
+        for body in [
+            "    while true {\n    }",
+            "    while true {\n        return 1\n    }",
+            "    while true {\n        continue\n    }",
+            // Constant expressions, not only the literal.
+            "    while T {\n    }",
+            "    while !false && 1 < 2 {\n    }",
+            "    while (true) {\n    }",
+            // A `break` of an inner loop exits only that loop.
+            "    while true {\n        while b {\n            break\n        }\n    }",
+            // A `break` that cannot be reached exits nothing.
+            "    while true {\n        return 1\n        break\n    }",
+            "    while true {\n        {\n            continue\n        }\n        break\n    }",
+        ] {
+            let text = format!("const T = true\nfunc f(b: bool) -> int {{\n{body}\n}}");
+            assert!(codes(&text).is_empty(), "{body}: {:?}", codes(&text));
+        }
+    }
+
+    #[test]
+    fn other_loops_can_complete() {
+        for body in [
+            "    while b {\n        return 1\n    }",
+            "    while false {\n    }",
+            "    while F {\n    }",
+            // A reachable `break` exits the loop, in a branch or not.
+            "    while true {\n        break\n    }",
+            "    while true {\n        if b {\n            break\n        }\n    }",
+            "    while true {\n        while b {\n        }\n        break\n    }",
+            // `if` conditions are not evaluated.
+            "    while true {\n        if false {\n            break\n        }\n    }",
+        ] {
+            let text = format!("const F = false\nfunc f(b: bool) -> int {{\n{body}\n}}");
+            assert_eq!(codes(&text), ["P4016"], "{body}");
+        }
+    }
+
+    #[test]
+    fn conditions_that_are_not_constant_values_can_complete() {
+        // An erroneous condition is reported once; a trapping one too, and
+        // neither is a constant `true`.
+        let text = "func f() -> int {\n    while missing {\n    }\n}";
+        assert_eq!(codes(text), ["P3004", "P4016"]);
+        let text = "func f() -> int {\n    while 1 / 0 == 0 {\n    }\n}";
+        assert_eq!(codes(text), ["P4021", "P4016"]);
+    }
+
+    #[test]
+    fn code_after_a_loop_that_cannot_complete_is_unreachable() {
+        // Not certain to execute, so its traps are left to run time; and
+        // it needs no `return`.
+        let text = "func main() {\n    while true {\n    }\n    let x = 1 / 0\n}";
+        assert!(codes(text).is_empty(), "{:?}", codes(text));
+        let text = "func f() -> int {\n    while true {\n    }\n    let x = 1\n}";
+        assert!(codes(text).is_empty(), "{:?}", codes(text));
     }
 }
