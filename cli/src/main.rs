@@ -323,9 +323,8 @@ fn load_source(
 }
 
 /// `check <file>`: reports the errors in a source file without generating
-/// code. Semantic analysis runs only on a file free of lexical and syntax
-/// errors: after those, it would mostly report consequences of the
-/// recovery, such as uses of names whose declarations could not be parsed.
+/// code, running the driver's front end, which analyses only a file free of
+/// lexical and syntax errors (ADR-0037).
 fn check(args: &[OsString], output: &mut Output) -> u8 {
     let path = match source_path("check", args, output) {
         Ok(path) => path,
@@ -337,12 +336,7 @@ fn check(args: &[OsString], output: &mut Output) -> u8 {
         return status::COMPILE_ERROR;
     };
 
-    let source = map.file(file);
-    let tokens = pinguer_lexer::tokenize(file, source.text(), &mut diagnostics);
-    let tree = pinguer_parser::parse(file, source.text(), tokens, &mut diagnostics);
-    if !diagnostics.has_errors() {
-        let _analysis = pinguer_semantic::analyze(&tree, &mut diagnostics);
-    }
+    let _frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
     output.diagnostics(&map, &diagnostics);
     finish(&diagnostics)
 }

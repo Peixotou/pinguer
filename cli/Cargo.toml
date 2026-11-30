@@ -23,6 +23,10 @@ pinguer_diagnostics.workspace = true
 pinguer_lexer.workspace = true
 pinguer_parser.workspace = true
 pinguer_ast.workspace = true
+pinguer_driver.workspace = true
+
+[dev-dependencies]
+# The benchmark measures semantic analysis on its own.
 pinguer_semantic.workspace = true
 
 [lints]
