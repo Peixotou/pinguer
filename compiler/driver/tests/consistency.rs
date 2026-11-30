@@ -91,30 +91,36 @@ fn constant_values_print_as_specified() {
     }
 }
 
+/// The code with which constant evaluation reports a kind of trap.
+fn code(trap: Trap) -> &'static str {
+    match trap {
+        Trap::IntegerOverflow => "P4020",
+        Trap::DivisionByZero | Trap::RemainderByZero => "P4021",
+        Trap::ShiftOutOfRange => "P4022",
+        Trap::ConversionOutOfRange => "P4023",
+    }
+}
+
 #[test]
 fn every_runtime_trap_is_one_constant_evaluation_reports() {
-    for (trap, declaration, code) in [
-        (Trap::IntegerOverflow, "const X: i8 = 127 + 1", "P4020"),
-        (Trap::IntegerOverflow, "const X: i8 = -128 / -1", "P4020"),
-        (Trap::DivisionByZero, "const X = 1 / 0", "P4021"),
-        (Trap::RemainderByZero, "const X = 1 % 0", "P4021"),
-        (Trap::ShiftOutOfRange, "const X: u8 = 1 << 8", "P4022"),
-        (Trap::ConversionOutOfRange, "const X = 256 as u8", "P4023"),
-        (
-            Trap::ConversionOutOfRange,
-            "const X = (0.0 / 0.0) as i32",
-            "P4023",
-        ),
-        (
-            Trap::ConversionOutOfRange,
-            "const X = '\\u{1F427}' as u8",
-            "P4023",
-        ),
+    let mut covered = Vec::new();
+    for (trap, declaration) in [
+        (Trap::IntegerOverflow, "const X: i8 = 127 + 1"),
+        (Trap::IntegerOverflow, "const X: i8 = -128 / -1"),
+        (Trap::DivisionByZero, "const X = 1 / 0"),
+        (Trap::RemainderByZero, "const X = 1 % 0"),
+        (Trap::ShiftOutOfRange, "const X: u8 = 1 << 8"),
+        (Trap::ConversionOutOfRange, "const X = 256 as u8"),
+        (Trap::ConversionOutOfRange, "const X = (0.0 / 0.0) as i32"),
+        (Trap::ConversionOutOfRange, "const X = '\u{1F427}' as u8"),
     ] {
         let (value, _, codes) = constant(declaration);
-        assert_eq!(codes, [code], "{declaration}");
+        assert_eq!(codes, [code(trap)], "{declaration}");
         assert_eq!(value, None, "{declaration}");
-        assert!(Trap::ALL.contains(&trap));
+        covered.push(trap);
+    }
+    for trap in Trap::ALL {
+        assert!(covered.contains(&trap), "{trap:?}");
     }
 }
 
