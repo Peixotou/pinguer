@@ -9,6 +9,10 @@
 //! * `lex`: `tokenize` with the CLI's diagnostic limit;
 //! * `parse`: `pinguer_parser::parse` on tokens already produced, including
 //!   its line-break filter and node numbering;
+//! * `analyze`: `pinguer_semantic::analyze` on the syntax tree, with the
+//!   CLI's diagnostic limit: name resolution, typing, constant evaluation
+//!   and control flow, which share one walk of each function body
+//!   (ADR-0031), so they are measured together;
 //! * `tree`: rendering the syntax tree, as `debug ast` does, into a sink;
 //! * `drop`: dropping the syntax tree;
 //! * `positions`: converting the start of every token to a line and column;
@@ -25,7 +29,9 @@
 //! node of its heap: every `Box`, and every boxed slice or string that is
 //! not empty, is one allocation of exactly the size of its contents. They
 //! are counted by walking the tree, so they do not depend on the allocator,
-//! whose own overhead is not included.
+//! whose own overhead is not included. For the analysis it prints the bytes
+//! per node of its side tables and symbols, with the heap of the symbols'
+//! names and parameter lists, computed the same way.
 
 #![allow(clippy::print_stdout)] // Printing the measurements is the purpose.
 
@@ -37,6 +43,7 @@ use pinguer_ast as ast;
 use pinguer_diagnostics::{Diagnostics, human, json};
 use pinguer_lexer::tokenize;
 use pinguer_parser::parse;
+use pinguer_semantic::{Symbol, SymbolId, Type};
 use pinguer_source::SourceMap;
 
 /// The same limit as the CLI.
@@ -51,8 +58,11 @@ const SIZES: [usize; 8] = [
 /// misplaced declaration, reported once, after which recovery skips to the
 /// next item, so all of `many_valid_lines` becomes one error item. The last
 /// three are valid programs, or nearly: the body of `many_statements` is
-/// not closed.
-const SHAPES: [(&str, &str, &str); 8] = [
+/// not closed. In the last three, each unit has its own names: `{i}` is the
+/// number of the unit, from 1, and `{p}` that of the previous one; they are
+/// valid programs but for the unit cut at the end, and the body of
+/// `many_bindings` is not closed.
+const SHAPES: [(&str, &str, &str); 11] = [
     ("long_valid_line", "", "let x = y + 1 "),
     ("long_invalid_line", "", "$"),
     ("many_valid_lines", "", "let x = y + 1\n"),
@@ -65,14 +75,30 @@ const SHAPES: [(&str, &str, &str); 8] = [
         "",
         "func f(a: int) -> int {\n    return a * 2 + 1\n}\n",
     ),
+    (
+        "calling_functions",
+        "func main() {\n}\nfunc f0(a: int) -> int {\n    return a\n}\n",
+        "func f{i}(a: int) -> int {\n    return f{p}(a) * 2 + 1\n}\n",
+    ),
+    (
+        "many_constants",
+        "func main() {\n}\nconst C0 = 0\n",
+        "const C{i} = C{p} + 1\n",
+    ),
+    (
+        "many_bindings",
+        "func main() {\n    let v0 = 0\n",
+        "    let v{i} = v{p} * 2 + 1\n",
+    ),
 ];
 
-const PHASES: [&str; 10] = [
+const PHASES: [&str; 11] = [
     "read",
     "load",
     "index",
     "lex",
     "parse",
+    "analyze",
     "tree",
     "drop",
     "positions",
@@ -82,7 +108,18 @@ const PHASES: [&str; 10] = [
 
 fn input(prefix: &str, unit: &str, size: usize) -> String {
     let mut text = prefix.to_owned();
-    text.push_str(&unit.repeat(size / unit.len() + 1));
+    if unit.contains("{i}") {
+        let mut i = 1;
+        while text.len() < size {
+            let unit = unit
+                .replace("{i}", &i.to_string())
+                .replace("{p}", &(i - 1).to_string());
+            text.push_str(&unit);
+            i += 1;
+        }
+    } else {
+        text.push_str(&unit.repeat(size / unit.len() + 1));
+    }
     let mut end = size;
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -285,11 +322,15 @@ fn fastest_with<S, T>(
 
 struct Measurement {
     size: usize,
-    phases: [Duration; 10],
+    phases: [Duration; 11],
     tokens: usize,
     nodes: u32,
     heap: Heap,
+    /// The bytes of the analysis: its side tables, symbols and their heap.
+    semantic_bytes: usize,
+    symbols: usize,
     errors: usize,
+    semantic_errors: usize,
     rendered_bytes: usize,
 }
 
@@ -302,6 +343,23 @@ impl Measurement {
             self.heap.allocations as f64 / nodes,
         )
     }
+
+    /// Bytes of the analysis per node.
+    fn semantic_per_node(&self) -> f64 {
+        self.semantic_bytes as f64 / f64::from(self.nodes.max(1))
+    }
+}
+
+/// The bytes of an analysis of a tree of `nodes` nodes: one entry per node
+/// in each of its two side tables, its symbols, and their names and
+/// parameter lists on the heap.
+fn semantic_bytes(nodes: u32, symbols: &[Symbol]) -> usize {
+    let tables = nodes as usize * (size_of::<Option<SymbolId>>() + size_of::<Option<Type>>());
+    let heap: usize = symbols
+        .iter()
+        .map(|symbol| symbol.name.len() + symbol.params.len() * size_of::<Type>())
+        .sum();
+    tables + size_of_val(symbols) + heap
 }
 
 fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Measurement {
@@ -336,6 +394,15 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
             parse(file, source.text(), tokens, &mut parse_diagnostics)
         },
     );
+    let (analyze_time, (semantic, semantic_errors)) = fastest(runs, || {
+        let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
+        let analysis = pinguer_semantic::analyze(&tree, &mut diagnostics);
+        let symbols = analysis.symbols();
+        (
+            (semantic_bytes(tree.node_count, symbols), symbols.len()),
+            diagnostics.error_count(),
+        )
+    });
     let (tree_time, _) = fastest(runs, || {
         let mut sink = Sink(0);
         pinguer_ast::render(&mut sink, &tree, source).expect("the sink accepts everything");
@@ -379,12 +446,25 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
     Measurement {
         size,
         phases: [
-            read, load, index, lex, parse_time, tree_time, drop_time, positions, render, listing,
+            read,
+            load,
+            index,
+            lex,
+            parse_time,
+            analyze_time,
+            tree_time,
+            drop_time,
+            positions,
+            render,
+            listing,
         ],
         tokens: tokens.len(),
         nodes,
         heap,
+        semantic_bytes: semantic.0,
+        symbols: semantic.1,
         errors: diagnostics.error_count(),
+        semantic_errors,
         rendered_bytes,
     }
 }
@@ -403,8 +483,16 @@ fn main() {
         }
         let _ = write!(
             header,
-            " {:>10} {:>10} {:>10} {:>10} {:>10} {:>10}",
-            "tokens", "nodes", "B/node", "allocs/n", "errors", "rendered"
+            " {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10}",
+            "tokens",
+            "nodes",
+            "B/node",
+            "allocs/n",
+            "errors",
+            "rendered",
+            "symbols",
+            "sem B/n",
+            "sem errors"
         );
         println!("{header}");
         let mut results = Vec::new();
@@ -417,8 +505,14 @@ fn main() {
             let (bytes, allocations) = m.per_node();
             let _ = write!(
                 row,
-                " {:>10} {:>10} {bytes:>10.1} {allocations:>10.2} {:>10} {:>10}",
-                m.tokens, m.nodes, m.errors, m.rendered_bytes
+                " {:>10} {:>10} {bytes:>10.1} {allocations:>10.2} {:>10} {:>10} {:>10} {:>10.1} {:>10}",
+                m.tokens,
+                m.nodes,
+                m.errors,
+                m.rendered_bytes,
+                m.symbols,
+                m.semantic_per_node(),
+                m.semantic_errors
             );
             println!("{row}");
             results.push(m);
@@ -438,4 +532,6 @@ fn main() {
     let _ = std::fs::remove_file(&path);
     println!("\ntimes in milliseconds, fastest of 5 runs (3 above 1 MB)");
     println!("B/node, allocs/n: heap bytes and allocations of the syntax tree per node");
+    println!("errors: lexical errors; sem errors: semantic errors, analysing the tree as it is");
+    println!("sem B/n: bytes of the analysis per node: side tables, symbols and their heap");
 }
