@@ -94,14 +94,15 @@ pub extern "C" fn pinguer_rt_print_char(value: u32) {
 ///
 /// # Safety
 ///
-/// When `len` is not 0, `data` must point to `len` bytes that can be read
-/// until the function returns.
+/// When `len` is not 0, `data` must be null, which is reported as a broken
+/// precondition, or point to `len` bytes that can be read until the
+/// function returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pinguer_rt_print_str(data: *const u8, len: u64) {
     // SAFETY: the caller's guarantee is the one `bytes` requires.
     match unsafe { bytes(data, len) } {
-        Some(bytes) => process::print(bytes),
-        None => process::fatal(format_args!("`string` of {len} bytes at a null address")),
+        Ok(bytes) => process::print(bytes),
+        Err(problem) => process::fatal(format_args!("`string` of {len} bytes {problem}")),
     }
 }
 
@@ -117,8 +118,9 @@ pub extern "C" fn pinguer_rt_print_newline() {
 ///
 /// # Safety
 ///
-/// When `file_len` is not 0, `file` must point to `file_len` bytes that
-/// can be read until the function ends the program.
+/// When `file_len` is not 0, `file` must be null, which is reported as a
+/// broken precondition, or point to `file_len` bytes that can be read
+/// until the function ends the program.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pinguer_rt_trap(
     kind: u32,
@@ -135,34 +137,54 @@ pub unsafe extern "C" fn pinguer_rt_trap(
     }
     // SAFETY: the caller's guarantee is the one `bytes` requires.
     match unsafe { bytes(file, file_len) } {
-        Some(file) => process::trap(trap, Some(Location { file, line, column })),
-        None => process::fatal(format_args!(
-            "trap location of {file_len} bytes at a null address"
-        )),
+        Ok(file) => process::trap(trap, Some(Location { file, line, column })),
+        Err(problem) => process::fatal(format_args!("trap location of {file_len} bytes {problem}")),
     }
 }
 
-/// The `len` bytes at `data`, none when `len` is 0, or `None` if `data` is
-/// null although `len` is not 0, or `len` is larger than a slice can be.
+/// Why bytes passed as a pointer and a length cannot be read.
+#[derive(Debug, PartialEq, Eq)]
+enum Unreadable {
+    /// The pointer is null although the length is not 0.
+    Null,
+    /// The length is larger than any object, more than `isize::MAX`.
+    TooLong,
+}
+
+impl std::fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Unreadable::Null => "at a null address",
+            Unreadable::TooLong => "is longer than any object",
+        })
+    }
+}
+
+/// The `len` bytes at `data`, none when `len` is 0, or why they cannot be
+/// read: `data` is null although `len` is not 0, or `len` is larger than a
+/// slice can be.
 ///
 /// # Safety
 ///
 /// When `len` is not 0 and `data` is not null, `data` must point to `len`
 /// bytes that can be read for `'a`.
-unsafe fn bytes<'a>(data: *const u8, len: u64) -> Option<&'a [u8]> {
+unsafe fn bytes<'a>(data: *const u8, len: u64) -> Result<&'a [u8], Unreadable> {
     if len == 0 {
-        return Some(&[]);
+        return Ok(&[]);
     }
-    let len = usize::try_from(len)
+    let Some(len) = usize::try_from(len)
         .ok()
-        .filter(|&len| isize::try_from(len).is_ok())?;
+        .filter(|&len| isize::try_from(len).is_ok())
+    else {
+        return Err(Unreadable::TooLong);
+    };
     if data.is_null() {
-        return None;
+        return Err(Unreadable::Null);
     }
     // SAFETY: `data` is not null, and by the caller's guarantee points to
     // `len` readable bytes that live for `'a`; a `u8` has no alignment
     // requirement and every value is valid; `len` is at most `isize::MAX`.
-    Some(unsafe { std::slice::from_raw_parts(data, len) })
+    Ok(unsafe { std::slice::from_raw_parts(data, len) })
 }
 
 #[cfg(test)]
@@ -173,10 +195,10 @@ mod tests {
     fn empty_strings_are_not_read() {
         // SAFETY: a length of 0 needs no readable bytes.
         let empty = unsafe { bytes(std::ptr::null(), 0) };
-        assert_eq!(empty, Some(&[][..]));
+        assert_eq!(empty, Ok(&[][..]));
         // SAFETY: as above; the dangling address is not read.
         let empty = unsafe { bytes(std::ptr::NonNull::dangling().as_ptr(), 0) };
-        assert_eq!(empty, Some(&[][..]));
+        assert_eq!(empty, Ok(&[][..]));
     }
 
     #[test]
@@ -184,19 +206,21 @@ mod tests {
         let text = b"a\0b\xF0\x9F\x90\xA7c";
         // SAFETY: `text` has these many readable bytes.
         let read = unsafe { bytes(text.as_ptr(), 5) };
-        assert_eq!(read, Some(&text[..5]));
+        assert_eq!(read, Ok(&text[..5]));
         // SAFETY: as above, all of them.
         let read = unsafe { bytes(text.as_ptr(), text.len() as u64) };
-        assert_eq!(read, Some(&text[..]));
+        assert_eq!(read, Ok(&text[..]));
     }
 
     #[test]
     fn a_null_address_or_an_impossible_length_is_rejected() {
         // SAFETY: a null address is rejected before being read.
-        assert_eq!(unsafe { bytes(std::ptr::null(), 1) }, None);
+        assert_eq!(unsafe { bytes(std::ptr::null(), 1) }, Err(Unreadable::Null));
         let text = b"x";
         // SAFETY: a length beyond `isize::MAX` is rejected before reading.
-        assert_eq!(unsafe { bytes(text.as_ptr(), u64::MAX) }, None);
+        let read = unsafe { bytes(text.as_ptr(), u64::MAX) };
+        assert_eq!(read, Err(Unreadable::TooLong));
+        assert_eq!(Unreadable::TooLong.to_string(), "is longer than any object");
     }
 
     #[test]

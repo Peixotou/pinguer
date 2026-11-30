@@ -67,7 +67,7 @@ and the runtime are shipped together, and it may change in any release.
 
 | Type | Passed as | Notes |
 |---|---|---|
-| `bool` | `uint8_t` | `0` or `1`; an `i1` is zero-extended |
+| `bool` | `uint8_t` | `0` or `1`; an `i1` is zero-extended by the caller (`i8 zeroext` in LLVM IR) |
 | `i8` … `i64`, `int` | `int64_t` | sign-extended; `int` is `i64` on every target |
 | `u8` … `u64` | `uint64_t` | zero-extended |
 | `f32` | `float` | not widened to `double` |
@@ -115,8 +115,11 @@ Trap kinds ([ERROR_HANDLING.md §2](ERROR_HANDLING.md#2-traps-normative-v01)):
 ### 5.3 Preconditions
 
 A `bool` other than 0 or 1, a `char` that is not a scalar value, a null
-`data` with a non-zero `len`, or an unknown trap kind can only come from a
-compiler bug. The runtime then writes `fatal runtime error: ` and a
-description to standard error and aborts the process, whose status depends
-on the platform. Strings whose bytes are not UTF-8 are not detected; they
-are written unchanged.
+`data` with a non-zero `len`, a `len` above 2^63 − 1, or an unknown trap
+kind can only come from a compiler bug. The runtime then writes
+`fatal runtime error: ` and a description to standard error and aborts the
+process, whose status depends on the platform; output still in the
+buffer is not written. Strings whose bytes are not UTF-8 are not
+detected; they are written unchanged, except to a Windows console, which
+the standard library writes in UTF-16 and which then reports a write
+error.

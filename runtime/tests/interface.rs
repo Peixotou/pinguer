@@ -114,6 +114,13 @@ fn child(name: &str) -> i32 {
                 pinguer_rt_print_str(std::ptr::null(), 3);
             }
         }
+        "long string" => {
+            // SAFETY: deliberately broken: the runtime rejects the length
+            // before reading anything.
+            unsafe {
+                pinguer_rt_print_str(b"x".as_ptr(), u64::MAX);
+            }
+        }
         "unknown trap" => trap(9, None),
         #[cfg(unix)]
         "default SIGPIPE" => {
@@ -325,6 +332,10 @@ fn broken_preconditions_abort() -> Check {
         ("invalid bool", "invalid `bool` value 2"),
         ("invalid char", "invalid `char` value 0x110000"),
         ("null string", "`string` of 3 bytes at a null address"),
+        (
+            "long string",
+            "`string` of 18446744073709551615 bytes is longer than any object",
+        ),
         ("unknown trap", "unknown trap kind 9"),
     ] {
         let output = run(name, None);
