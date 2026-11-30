@@ -62,10 +62,17 @@ impl Analyzer<'_> {
                 self.unary_value(*op, value, ty, operator)
             }
             ast::ExprKind::Binary { first, rest } => self.chain(first, rest),
-            ast::ExprKind::Cast { .. }
-            | ast::ExprKind::Call { .. }
-            | ast::ExprKind::Member { .. }
-            | ast::ExprKind::Error => None,
+            ast::ExprKind::Cast { operand, .. } => {
+                let from = self.types[operand.id.index()]?;
+                if !crate::ops::convertible(from, ty) {
+                    return None;
+                }
+                let value = self.eval(operand)?;
+                self.convert(value, ty, expr.span)
+            }
+            ast::ExprKind::Call { .. } | ast::ExprKind::Member { .. } | ast::ExprKind::Error => {
+                None
+            }
         }
     }
 
@@ -242,6 +249,55 @@ impl Analyzer<'_> {
         }))
     }
 
+    /// A conversion with `as` of a value to the type `to` (TYPE_SYSTEM.md
+    /// §7). One that would trap is reported at the conversion.
+    fn convert(&mut self, value: Value, to: Type, span: Span) -> Option<Value> {
+        let (shown, note) = match value {
+            Value::Int(a) if to.is_integer() => {
+                if fits(a, to) {
+                    return Some(Value::Int(a));
+                }
+                (a.to_string(), None)
+            }
+            // Rust's conversions of integers to floating-point types round
+            // to nearest, ties to even.
+            Value::Int(a) if to == Type::F32 => return Some(Value::F32(a as f32)),
+            Value::Int(a) if to == Type::F64 => return Some(Value::F64(a as f64)),
+            // Exact.
+            Value::F32(a) if to == Type::F64 => return Some(Value::F64(f64::from(a))),
+            // Rounded to nearest, ties to even; beyond the range of `f32`,
+            // an infinity.
+            Value::F64(a) if to == Type::F32 => return Some(Value::F32(a as f32)),
+            Value::F32(a) if to.is_integer() => match truncate(f64::from(a), to) {
+                Ok(value) => return Some(Value::Int(value)),
+                Err(shown) => (shown, Some(TRUNCATION)),
+            },
+            Value::F64(a) if to.is_integer() => match truncate(a, to) {
+                Ok(value) => return Some(Value::Int(value)),
+                Err(shown) => (shown, Some(TRUNCATION)),
+            },
+            Value::Char(c) if to.is_integer() => {
+                let scalar = i128::from(u32::from(c));
+                if fits(scalar, to) {
+                    return Some(Value::Int(scalar));
+                }
+                (format!("{c:?}"), None)
+            }
+            // A conversion of a type to itself.
+            value => return Some(value),
+        };
+        let (min, max) = to.range().unwrap_or_default();
+        let mut diagnostic = Diagnostic::error(format!("`{shown}` cannot be converted to `{to}`"))
+            .with_code(codes::CONVERSION_OUT_OF_RANGE)
+            .with_primary(span, format!("traps: `{to}` cannot represent the value"))
+            .with_note(format!("`{to}` holds values from {min} to {max}"));
+        if let Some(note) = note {
+            diagnostic = diagnostic.with_note(note);
+        }
+        self.diagnostics.push(diagnostic);
+        None
+    }
+
     fn overflow(&mut self, operation: String, ty: Type, operator: Span, note: Option<&str>) {
         let (min, max) = ty.range().unwrap_or_default();
         let mut diagnostic = Diagnostic::error(format!("integer overflow in {operation}"))
@@ -315,6 +371,32 @@ where
         B::Div => a / b,
         B::Rem => a % b,
         _ => return None,
+    })
+}
+
+const TRUNCATION: &str = "a floating-point value converts to an integer type by truncation toward zero; NaN and values out of range trap";
+
+/// Truncates `value` toward zero to a value of the integer type `ty`, or
+/// returns how to show the truncated value that `ty` cannot represent.
+/// The bounds of `ty` are compared as `f64`: the minimum and one more than
+/// the maximum are powers of two, which `f64` represents exactly.
+fn truncate(value: f64, ty: Type) -> Result<i128, String> {
+    let truncated = value.trunc();
+    let (min, max) = ty.range().unwrap_or_default();
+    let (low, high) = (min as f64, (max + 1) as f64);
+    if low <= truncated && truncated < high {
+        // In range, so the conversion is exact.
+        return Ok(truncated as i128);
+    }
+    // An integral `f64` below 2^127 in magnitude is exactly an `i128`;
+    // `f64`'s own display would show only its shortest round-trip digits.
+    Err(if truncated.abs() < 2f64.powi(127) {
+        (truncated as i128).to_string()
+    } else if truncated.is_finite() {
+        format!("{truncated:e}")
+    } else {
+        // NaN, `inf` or `-inf`.
+        truncated.to_string()
     })
 }
 

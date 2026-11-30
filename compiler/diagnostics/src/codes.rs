@@ -228,6 +228,9 @@ define_codes! {
     /// A shift of constant operands by an amount that is negative or not
     /// smaller than the width of the type.
     SHIFT_OUT_OF_RANGE = 4022, "shift amount out of range at compile time";
+    /// An `as` conversion of a constant value that the target type cannot
+    /// represent, such as `256 as u8` or a NaN converted to an integer.
+    CONVERSION_OUT_OF_RANGE = 4023, "conversion of a value out of the target type's range";
 }
 
 #[cfg(test)]

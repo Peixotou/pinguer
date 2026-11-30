@@ -2381,3 +2381,156 @@ mod comparison_evaluation {
         }
     }
 }
+
+mod conversion_evaluation {
+    use super::*;
+    use pinguer_semantic::Value;
+
+    fn value(text: &str) -> Value {
+        let checked = check(text);
+        assert!(checked.codes.is_empty(), "{text:?}: {:?}", checked.messages);
+        let a = checked.symbol("A", 0);
+        checked.analysis.symbols()[a].value.clone().unwrap()
+    }
+
+    #[test]
+    fn integer_conversions_preserve_the_value() {
+        for (text, expected) in [
+            ("const A = 255 as u8", Value::Int(255)),
+            ("const A = -128 as i8", Value::Int(-128)),
+            (
+                "const M: u64 = 18446744073709551615\nconst A = M as u64",
+                Value::Int(u64::MAX.into()),
+            ),
+            ("const B: i8 = -5\nconst A = B as i64", Value::Int(-5)),
+            (
+                "const MIB = 1024 * 1024\nconst A: u32 = 10 * MIB as u32",
+                Value::Int(10_485_760),
+            ),
+        ] {
+            assert_eq!(value(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn integers_round_to_the_nearest_float() {
+        for (text, expected) in [
+            ("const A = 16777217 as f32", Value::F32(16_777_216.0)),
+            // 2^53 + 1 is halfway between two `f64`; ties go to even.
+            (
+                "const A = 9007199254740993 as f64",
+                Value::F64(9_007_199_254_740_992.0),
+            ),
+            (
+                "const M: u64 = 18446744073709551615\nconst A = M as f32",
+                Value::F32(18_446_744_073_709_551_616.0),
+            ),
+            ("const A = -3 as f64", Value::F64(-3.0)),
+        ] {
+            assert_eq!(value(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn floats_truncate_toward_zero() {
+        for (text, expected) in [
+            ("const A = 2.9 as i32", 2),
+            ("const A = -2.9 as i32", -2),
+            ("const A = 255.9 as u8", 255),
+            ("const A = -0.5 as u8", 0),
+            ("const A = 2147483647.0 as i32", 2_147_483_647),
+            (
+                "const A = -9223372036854775808.0 as i64",
+                i128::from(i64::MIN),
+            ),
+            ("const X: f32 = -128.9\nconst A = X as i8", -128),
+        ] {
+            assert_eq!(value(text), Value::Int(expected), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn floats_convert_to_each_other() {
+        assert_eq!(value("const A = 1e40 as f32"), Value::F32(f32::INFINITY));
+        assert_eq!(value("const A = 0.1 as f32"), Value::F32(0.1));
+        assert_eq!(
+            value("const X: f32 = 0.1\nconst A = X as f64"),
+            Value::F64(f64::from(0.1f32))
+        );
+        assert_eq!(value("const A = 1.5 as f64"), Value::F64(1.5));
+    }
+
+    #[test]
+    fn characters_convert_to_their_scalar_value() {
+        assert_eq!(value("const A = '\\u{e9}' as u8"), Value::Int(0xE9));
+        assert_eq!(value("const A = '\\u{1F427}' as u32"), Value::Int(0x1F427));
+        assert_eq!(value("const A = 'A' as i8"), Value::Int(65));
+        assert_eq!(value("const A = 'x' as char"), Value::Char('x'));
+    }
+
+    #[test]
+    fn conversions_of_values_the_target_cannot_represent_are_reported() {
+        for (text, message) in [
+            ("const A = 256 as u8", "`256` cannot be converted to `u8`"),
+            ("const A = -1 as u64", "`-1` cannot be converted to `u64`"),
+            (
+                "const A = 2147483648 as i32",
+                "`2147483648` cannot be converted to `i32`",
+            ),
+            ("const A = 256.0 as u8", "`256` cannot be converted to `u8`"),
+            ("const A = -1.0 as u32", "`-1` cannot be converted to `u32`"),
+            (
+                "const A = (0.0 / 0.0) as i32",
+                "`NaN` cannot be converted to `i32`",
+            ),
+            (
+                "const A = (1.0 / 0.0) as i64",
+                "`inf` cannot be converted to `i64`",
+            ),
+            (
+                "const A = (-1.0 / 0.0) as u8",
+                "`-inf` cannot be converted to `u8`",
+            ),
+            (
+                "const A = 1e300 as i32",
+                "`1e300` cannot be converted to `i32`",
+            ),
+            (
+                "const A = 9223372036854775808.0 as i64",
+                "`9223372036854775808` cannot be converted to `i64`",
+            ),
+            (
+                "const A = 18446744073709551615.0 as u64",
+                "`18446744073709551616` cannot be converted to `u64`",
+            ),
+            (
+                "const X: f32 = 128.0\nconst A = X as i8",
+                "`128` cannot be converted to `i8`",
+            ),
+            (
+                "const A = '\\u{1F427}' as u8",
+                "`'\u{1F427}'` cannot be converted to `u8`",
+            ),
+            (
+                "const A = '\\u{100}' as i8",
+                "`'\u{100}'` cannot be converted to `i8`",
+            ),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P4023"], "{text:?}");
+            assert_eq!(checked.messages, [message], "{text:?}");
+            let cast = text.rsplit("= ").next().unwrap();
+            assert_eq!(checked.labelled, [cast], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn conversions_that_are_not_allowed_have_no_value() {
+        let checked = check("const A = true as int");
+        assert_eq!(checked.codes, ["P4007"]);
+        assert_eq!(
+            checked.analysis.symbols()[checked.symbol("A", 0)].value,
+            None
+        );
+    }
+}
