@@ -1,4 +1,5 @@
-//! Scalability regression tests for `pinguer debug tokens` and `debug ast`.
+//! Scalability regression tests for `pinguer debug tokens`, `debug ast` and
+//! `check`.
 //!
 //! These tests check the properties that made the front end scale linearly:
 //! output that does not grow with the input once the diagnostic limit is
@@ -194,4 +195,86 @@ fn large_valid_inputs_parse_completely() {
         first.ends_with(&format!(" nodes={}", functions * 9)),
         "{first}"
     );
+}
+
+fn check(path: &std::path::Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_pinguer"))
+        .arg("check")
+        .arg(path)
+        .output()
+        .expect("failed to run the pinguer executable")
+}
+
+#[test]
+fn semantic_diagnostics_do_not_grow_with_the_input() {
+    let dir = TempDir::new("semantic-output-size");
+    let mut sizes = Vec::new();
+    for statements in [10_000usize, 100_000, 400_000] {
+        // Each line calls a function that does not exist (`P3004`).
+        let source = format!(
+            "func main() {{\n{}}}\n",
+            "    missing()\n".repeat(statements)
+        );
+        let path = dir.file("undefined.pgr", &source);
+        let output = check(&path);
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = text(&output.stderr);
+        assert_eq!(stderr.matches("error[P3004]").count(), 100);
+        assert!(
+            stderr.ends_with(&format!(
+                "error: aborting due to {statements} previous errors\n"
+            )),
+            "{statements}"
+        );
+        sizes.push(stderr.len());
+    }
+    let spread = sizes.iter().max().unwrap() - sizes.iter().min().unwrap();
+    assert!(spread <= 8, "{sizes:?}");
+}
+
+#[test]
+fn large_valid_programs_check_completely() {
+    let dir = TempDir::new("semantic-large");
+    let main = "func main() {\n}\n";
+
+    // A constant chain of a million operands, typed and evaluated.
+    let terms = 1_000_000;
+    let source = format!(
+        "const A = 1\nconst X = 0{}\n{main}",
+        " + A".repeat(terms - 1)
+    );
+    let output = check(&dir.file("sum.pgr", &source));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+
+    // A hundred thousand functions, each calling the previous one.
+    let mut source = String::from("func f0(a: int) -> int {\n    return a\n}\n");
+    for i in 1..100_000 {
+        source.push_str(&format!(
+            "func f{i}(a: int) -> int {{\n    return f{}(a) + {i}\n}}\n",
+            i - 1
+        ));
+    }
+    source.push_str("func main() {\n    let r = f99999(1)\n}\n");
+    let output = check(&dir.file("functions.pgr", &source));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+
+    // A hundred thousand constants, each defined by the next one, so that
+    // the dependency order is a hundred thousand deep.
+    let mut source = String::new();
+    for i in 0..100_000 {
+        source.push_str(&format!("const C{i} = C{} + 1\n", i + 1));
+    }
+    source.push_str(&format!("const C100000: u32 = 0\n{main}"));
+    let output = check(&dir.file("constants.pgr", &source));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+
+    // A hundred thousand local bindings in one function, each using the
+    // previous one.
+    let mut source = String::from("func main() {\n    let v0 = 0\n");
+    for i in 1..100_000 {
+        source.push_str(&format!("    let v{i} = v{} + 1\n", i - 1));
+    }
+    source.push_str("}\n");
+    let output = check(&dir.file("locals.pgr", &source));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
 }
