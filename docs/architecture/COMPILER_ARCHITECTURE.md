@@ -174,8 +174,11 @@ is one negative literal (TYPE_SYSTEM.md §5.1), whose operand alone may not
 fit its type (`-128` in `i8`); and a floating-point literal is parsed
 directly at the type of its node. No other information is needed: the
 reachability of statements is a property of the control-flow graph that
-lowering builds, and the analysis guarantees that every path of a non-unit
-function ends with a `return` or in a loop that cannot complete.
+lowering builds, and the analysis guarantees that every reachable path of
+a non-unit function ends with a `return` or in a loop that cannot
+complete. Lowering must still end the fall-through after such a loop,
+which an unreachable `break` may seem to lead to, for example with LLVM's
+`unreachable`.
 
 ### 4.2 Operations
 

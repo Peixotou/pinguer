@@ -37,7 +37,9 @@ provide.
   implemented in Rust and therefore independent of the platform's C
   library and of the locale.
 * **One unsafe boundary.** The functions called by generated code are in a
-  single module, `abi`, the only one allowed unsafe code: an exported,
+  single module, `abi`, the only one of the library allowed unsafe code
+  (its child-process tests also use unsafe code, to call the interface as
+  generated code does): an exported,
   unmangled symbol needs `#[unsafe(no_mangle)]`, and the bytes of a
   `string` arrive as a pointer and a length, which only an `unsafe` call
   turns into a slice. The crate denies unsafe code elsewhere instead of
@@ -46,8 +48,8 @@ provide.
   [ABI.md §5](../../specifications/ABI.md).
 * **No unwinding.** The exported functions are `extern "C"`, which does not
   unwind: a panic would abort the process. The runtime is written not to
-  panic: Clippy's `unwrap_used`, `expect_used` and `panic` lints are errors
-  in it.
+  panic: Clippy's `unwrap_used`, `expect_used` and `panic` lints warn in
+  it, and CI, which denies warnings, rejects them.
 * **Output.** Standard output is buffered in a fixed 8 KiB buffer owned by
   the runtime, written out when it is full, when the program ends and
   before a trap message. The runtime's own code allocates no memory; the
