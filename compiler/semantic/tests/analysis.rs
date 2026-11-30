@@ -2296,3 +2296,88 @@ mod float_evaluation {
         assert_eq!(values, [Some(Value::F32(once))]);
     }
 }
+
+mod comparison_evaluation {
+    use super::*;
+    use pinguer_semantic::{Type, Value};
+
+    fn values(text: &str) -> Vec<Option<Value>> {
+        let checked = check(text);
+        assert!(checked.codes.is_empty(), "{text:?}: {:?}", checked.messages);
+        checked
+            .analysis
+            .symbols()
+            .iter()
+            .filter(|symbol| symbol.kind == SymbolKind::Const && symbol.ty == Type::Bool)
+            .map(|symbol| symbol.value.clone())
+            .collect()
+    }
+
+    fn bools(text: &str) -> Vec<bool> {
+        values(text)
+            .into_iter()
+            .map(|value| match value {
+                Some(Value::Bool(b)) => b,
+                other => panic!("{text:?}: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn comparisons_of_every_type_are_evaluated() {
+        assert_eq!(
+            bools(
+                "const A = 1 < 2\nconst B = 2.5 >= 2.5\nconst C = 'a' < 'b'\nconst D = \"pin\" == \"pin\"\nconst E = \"a\" != \"b\"\nconst F = true == false\nconst N: u8 = 200\nconst G = N > 100\nconst H: i8 = -1\nconst I = H <= -2\nconst J: f32 = 0.5\nconst K = J != 0.5"
+            ),
+            [true, true, true, true, true, false, true, false, false]
+        );
+    }
+
+    #[test]
+    fn floating_point_comparisons_follow_ieee_754() {
+        assert_eq!(
+            bools(
+                "const NAN = 0.0 / 0.0\nconst A = NAN == NAN\nconst B = NAN != NAN\nconst C = NAN < 1.0\nconst D = NAN >= 1.0\nconst E = -0.0 == 0.0\nconst F = 1.0 / 0.0 > 1e308"
+            ),
+            [false, true, false, false, true, true]
+        );
+    }
+
+    #[test]
+    fn characters_compare_by_scalar_value() {
+        assert_eq!(
+            bools(
+                "const A = 'Z' < 'a'\nconst B = '\\u{e9}' > 'z'\nconst C = '\\u{1F427}' > '\\u{FFFF}'"
+            ),
+            [true, true, true]
+        );
+    }
+
+    #[test]
+    fn logical_operators_are_evaluated() {
+        assert_eq!(
+            bools(
+                "const A = true && !false\nconst B = false || false\nconst C = !true || 1 < 2\nconst D = false || true && false\nconst E = !(1 == 1)"
+            ),
+            [true, false, true, false, false]
+        );
+    }
+
+    #[test]
+    fn the_right_operand_is_evaluated_only_when_needed() {
+        let checked = check(
+            "const T = true\nconst A = false && 1 / 0 == 0\nconst B = T || 1 << 99 == 0\nconst C = false && T && 1 / 0 == 0",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        for (name, value) in [("A", false), ("B", true), ("C", false)] {
+            let symbol = &checked.analysis.symbols()[checked.symbol(name, 0)];
+            assert_eq!(symbol.value, Some(Value::Bool(value)), "{name}");
+        }
+        for text in [
+            "const A = true && 1 / 0 == 0",
+            "const A = false || 1 / 0 == 0",
+        ] {
+            assert_eq!(check(text).codes, ["P4021"], "{text:?}");
+        }
+    }
+}

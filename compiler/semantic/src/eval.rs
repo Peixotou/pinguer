@@ -82,6 +82,13 @@ impl Analyzer<'_> {
         }
         let mut value = self.eval(first)?;
         for pair in rest {
+            // `&&` and `||` evaluate their right operand only when the left
+            // one does not decide the result (TYPE_SYSTEM.md §6.4).
+            if let (ast::BinaryOp::And | ast::BinaryOp::Or, Value::Bool(left)) = (pair.op, &value)
+                && *left == (pair.op == ast::BinaryOp::Or)
+            {
+                continue;
+            }
             let right = self.eval(&pair.operand)?;
             value = self.binary_value(pair.op, value, right, ty, pair.op_span)?;
         }
@@ -105,6 +112,7 @@ impl Analyzer<'_> {
                 None
             }
             (ast::UnaryOp::BitNot, Value::Int(a)) => Some(Value::Int(wrap(!a, ty))),
+            (ast::UnaryOp::Not, Value::Bool(b)) => Some(Value::Bool(!b)),
             (ast::UnaryOp::Neg, Value::F32(a)) => Some(Value::F32(-a)),
             (ast::UnaryOp::Neg, Value::F64(a)) => Some(Value::F64(-a)),
             _ => None,
@@ -121,7 +129,22 @@ impl Analyzer<'_> {
         ty: Type,
         operator: Span,
     ) -> Option<Value> {
+        use ast::BinaryOp as B;
+        if matches!(op, B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge) {
+            return match (left, right) {
+                (Value::Int(a), Value::Int(b)) => compare(op, a, b),
+                (Value::F32(a), Value::F32(b)) => compare(op, a, b),
+                (Value::F64(a), Value::F64(b)) => compare(op, a, b),
+                (Value::Bool(a), Value::Bool(b)) => compare(op, a, b),
+                (Value::Char(a), Value::Char(b)) => compare(op, a, b),
+                (Value::String(a), Value::String(b)) => compare(op, a, b),
+                _ => None,
+            }
+            .map(Value::Bool);
+        }
         match (left, right) {
+            (Value::Bool(a), Value::Bool(b)) if op == B::And => Some(Value::Bool(a && b)),
+            (Value::Bool(a), Value::Bool(b)) if op == B::Or => Some(Value::Bool(a || b)),
             (Value::Int(a), Value::Int(b)) => self.integer(op, a, b, ty, operator),
             (Value::F32(a), Value::F32(b)) => float(op, a, b).map(Value::F32),
             (Value::F64(a), Value::F64(b)) => float(op, a, b).map(Value::F64),
@@ -253,6 +276,22 @@ fn literal_value(literal: &ast::Literal, ty: Type, negative: bool) -> Option<Val
         ast::Literal::String(text) => Value::String(text.clone()),
         ast::Literal::Char(c) => Value::Char(*c),
         ast::Literal::Bool(b) => Value::Bool(*b),
+    })
+}
+
+/// A comparison (TYPE_SYSTEM.md §6.3). Rust's comparisons of `f32` and
+/// `f64` follow IEEE 754, and `char` compares scalar values. The type
+/// checker allows ordering only for numbers and characters.
+fn compare<T: PartialOrd>(op: ast::BinaryOp, a: T, b: T) -> Option<bool> {
+    use ast::BinaryOp as B;
+    Some(match op {
+        B::Eq => a == b,
+        B::Ne => a != b,
+        B::Lt => a < b,
+        B::Le => a <= b,
+        B::Gt => a > b,
+        B::Ge => a >= b,
+        _ => return None,
     })
 }
 
