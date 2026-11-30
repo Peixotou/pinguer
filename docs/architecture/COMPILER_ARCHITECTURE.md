@@ -227,4 +227,5 @@ function ends with a `return` or in a loop that cannot complete.
   with codes in the `P6001`–`P6999` range.
 * The default location of executables and the handling of temporary files
   are specified with `pinguer build`; output paths are checked with
-  `pinguer_driver::check_output`.
+  `pinguer_driver::check_output`, and the executable is written to a new
+  file and renamed over the output (ADR-0037).

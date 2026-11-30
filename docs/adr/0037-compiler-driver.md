@@ -36,7 +36,13 @@ end.
   target's executable extension. An output path is rejected if it names
   the source file, a directory, or a path without a file name, or if its
   directory does not exist; another existing file is replaced, as by other
-  compilers. Names are operating-system strings, so Unicode names and
+  compilers. On Unix-like systems the source is recognized under any name,
+  hard links included, by its device and inode; on Windows, by its
+  canonical path, which does not reveal hard links, since the standard
+  library exposes no stable file identity there. So that no undetected
+  name of the source is overwritten in place, `build` must write the
+  executable to a new file in the output's directory and rename it over
+  the output. Names are operating-system strings, so Unicode names and
   names that are not valid Unicode work. Where the executable is written
   by default, and the temporary files of a build, are decided with
   `pinguer build`.

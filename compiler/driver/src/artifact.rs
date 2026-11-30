@@ -60,12 +60,27 @@ pub fn check_output(output: &Path, source: &Path) -> Result<(), OutputError> {
     {
         return Err(OutputError::NoDirectory);
     }
-    // Only an existing output can be the source; both are compared as
-    // resolved by the file system, links included.
-    if let (Ok(output), Ok(source)) = (output.canonicalize(), source.canonicalize())
-        && output == source
-    {
+    if same_file(output, source) {
         return Err(OutputError::IsSource);
     }
     Ok(())
+}
+
+/// Returns `true` if `a` and `b` name the same existing file. On Unix-like
+/// systems they are compared by device and inode, which detects every
+/// spelling, symbolic link and hard link; elsewhere by their canonical
+/// paths, which do not reveal hard links (ADR-0037).
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (a.metadata(), b.metadata()) {
+            return a.dev() == b.dev() && a.ino() == b.ino();
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    }
 }

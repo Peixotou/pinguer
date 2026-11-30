@@ -107,6 +107,19 @@ fn outputs_that_would_destroy_something_are_rejected() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn hard_and_symbolic_links_to_the_source_are_rejected() {
+    let dir = TempDir::new("links");
+    let source = dir.file("prog.pgr");
+    let hard = dir.0.join("hard.pgr");
+    std::fs::hard_link(&source, &hard).unwrap();
+    assert_eq!(check_output(&hard, &source), Err(OutputError::IsSource));
+    let symbolic = dir.0.join("symbolic.pgr");
+    std::os::unix::fs::symlink(&source, &symbolic).unwrap();
+    assert_eq!(check_output(&symbolic, &source), Err(OutputError::IsSource));
+}
+
 #[test]
 fn other_outputs_are_accepted() {
     let dir = TempDir::new("accepted");
