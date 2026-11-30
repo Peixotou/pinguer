@@ -50,7 +50,7 @@ For v0.1, the code generator emits **textual LLVM IR** (`.ll`) and invokes
 * The textual IR is easy to inspect and to snapshot-test.
 * The code generator depends only on PIR, so replacing the text path with the
   LLVM C API later does not affect earlier stages.
-* **Open question:** how the small runtime support code (trap reporting,
-  number formatting) is provided: generated as IR by the compiler, or written
-  in another language and shipped as a library. To be decided in the code
-  generation phase.
+* How the small runtime support code (trap reporting, number formatting)
+  is provided, an open question when this ADR was written, is settled by
+  [ADR-0036](0036-runtime-architecture.md): a Rust library linked
+  statically into every program.

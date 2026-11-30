@@ -104,7 +104,6 @@ Order is tentative and depends on design validation:
 
 | Question | Blocks | Next step |
 |---|---|---|
-| Runtime implementation strategy, trap exit status and trap message format | Phase 04 | ADR at the start of Phase 04 |
 | Minimum supported Rust and LLVM versions | Release | Establish through the CI matrix |
 | Cross-platform CI results (Linux, macOS ARM64) | Release | Observe the workflow on GitHub |
 | Ownership model | Heap types after v0.1 | Prototype per [OWNERSHIP_MODEL.md §6](specifications/OWNERSHIP_MODEL.md#6-validation-plan) |
