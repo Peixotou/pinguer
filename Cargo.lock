@@ -29,6 +29,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pinguer_driver"
+version = "0.1.0-dev"
+dependencies = [
+ "pinguer_ast",
+ "pinguer_diagnostics",
+ "pinguer_lexer",
+ "pinguer_parser",
+ "pinguer_semantic",
+ "pinguer_source",
+]
+
+[[package]]
 name = "pinguer_lexer"
 version = "0.1.0-dev"
 dependencies = [

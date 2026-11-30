@@ -1,0 +1,20 @@
+[package]
+name = "pinguer_driver"
+description = "Pinguer compiler: the driver that runs the stages in order"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+pinguer_source.workspace = true
+pinguer_diagnostics.workspace = true
+pinguer_lexer.workspace = true
+pinguer_ast.workspace = true
+pinguer_parser.workspace = true
+pinguer_semantic.workspace = true

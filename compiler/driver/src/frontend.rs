@@ -1,0 +1,91 @@
+//! The front end: source text to a checked program
+//! (COMPILATION_MODEL.md §3).
+
+use pinguer_ast as ast;
+use pinguer_diagnostics::Diagnostics;
+use pinguer_semantic::{Analysis, SymbolId};
+use pinguer_source::{FileId, SourceMap};
+
+/// What the front end produced for one file.
+#[derive(Debug)]
+pub struct Frontend {
+    /// The syntax tree, recovered from any syntax errors.
+    pub tree: ast::File,
+    /// The semantic analysis, or `None` if the lexer or the parser
+    /// reported an error, after which it is not run.
+    pub analysis: Option<Analysis>,
+    /// Whether a stage reported an error.
+    errors: bool,
+}
+
+/// Runs the lexer and the parser on `file` and, if they reported no error,
+/// semantic analysis: after lexical or syntax errors, it would mostly
+/// report consequences of the parser's recovery. Diagnostics are added to
+/// `diagnostics` in the order of the stages; errors already in it do not
+/// count.
+pub fn frontend(map: &SourceMap, file: FileId, diagnostics: &mut Diagnostics) -> Frontend {
+    let source = map.file(file);
+    let before = diagnostics.error_count();
+    let tokens = pinguer_lexer::tokenize(file, source.text(), diagnostics);
+    let tree = pinguer_parser::parse(file, source.text(), tokens, diagnostics);
+    let analysis = (diagnostics.error_count() == before)
+        .then(|| pinguer_semantic::analyze(&tree, diagnostics));
+    Frontend {
+        tree,
+        analysis,
+        errors: diagnostics.error_count() > before,
+    }
+}
+
+impl Frontend {
+    /// Returns `true` if a stage reported an error.
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        self.errors
+    }
+
+    /// The checked program, if no stage reported an error; it then has a
+    /// valid entry point.
+    #[must_use]
+    pub fn program(&self) -> Option<Program<'_>> {
+        if self.errors {
+            return None;
+        }
+        let analysis = self.analysis.as_ref()?;
+        Some(Program {
+            tree: &self.tree,
+            analysis,
+            entry: analysis.entry()?,
+        })
+    }
+}
+
+/// A program that every stage of the front end accepted: the only input of
+/// code generation (ADR-0037).
+#[derive(Clone, Copy, Debug)]
+pub struct Program<'a> {
+    tree: &'a ast::File,
+    analysis: &'a Analysis,
+    entry: SymbolId,
+}
+
+impl<'a> Program<'a> {
+    /// The syntax tree, without error nodes.
+    #[must_use]
+    pub fn tree(&self) -> &'a ast::File {
+        self.tree
+    }
+
+    /// The semantic analysis: the type of every expression, the symbol of
+    /// every name and the value of every constant.
+    #[must_use]
+    pub fn analysis(&self) -> &'a Analysis {
+        self.analysis
+    }
+
+    /// The function `main`.
+    #[must_use]
+    pub fn entry(&self) -> SymbolId {
+        self.entry
+    }
+}
