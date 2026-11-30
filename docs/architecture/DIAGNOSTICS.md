@@ -156,7 +156,25 @@ Diagnostics of constant initializers come before those of function bodies,
 in the order in which the constants are evaluated: a constant after those it
 refers to.
 
-## 6. Planned
+## 6. Messages of running programs
+
+A Pinguer program reports a trap, a failed write to standard output or a
+broken precondition of the runtime interface on standard error, as
+specified in [ERROR_HANDLING.md §2](../../specifications/ERROR_HANDLING.md#2-traps-normative-v01),
+[STANDARD_LIBRARY.md §2](../../specifications/STANDARD_LIBRARY.md#2-the-v01-standard-library-normative-v01)
+and [ABI.md §5](../../specifications/ABI.md):
+
+```text
+trap: integer overflow at main.pgr:3:9
+error: writing to standard output failed: broken pipe
+fatal runtime error: invalid `char` value 0x110000 (this is a bug in the Pinguer compiler)
+```
+
+These are not compiler diagnostics: they have no code, no labels and no
+JSON form, and the exit status (101 for a trap, 74 for a write error)
+tells them apart.
+
+## 7. Planned
 
 * `pinguer explain P1002` printing a long-form explanation for each code.
 * Warning levels and lint configuration (`allow`, `warn`, `deny`).
