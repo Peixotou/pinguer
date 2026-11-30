@@ -104,6 +104,7 @@ impl Analyzer<'_> {
                 self.overflow(format!("the negation of `{a}`"), ty, operator, None);
                 None
             }
+            (ast::UnaryOp::BitNot, Value::Int(a)) => Some(Value::Int(wrap(!a, ty))),
             _ => None,
         }
     }
@@ -166,6 +167,12 @@ impl Analyzer<'_> {
             // dividend.
             B::Div => a.checked_div(b),
             B::Rem => a.checked_rem(b),
+            // In two's complement, as the values of signed types are held,
+            // the bits of a result fit the type of the operands.
+            B::BitAnd => Some(a & b),
+            B::BitOr => Some(a | b),
+            B::BitXor => Some(a ^ b),
+            B::Shl | B::Shr => return self.shift(op, a, b, ty, operator),
             _ => return None,
         };
         match result.filter(|&value| fits(value, ty)) {
@@ -176,6 +183,36 @@ impl Analyzer<'_> {
                 None
             }
         }
+    }
+
+    /// A shift by an amount from 0 to the width of `ty` less one
+    /// (TYPE_SYSTEM.md §6.2). `<<` loses the bits shifted out of the type
+    /// without trapping; `>>` of an `i128` is arithmetic, which is the shift
+    /// of signed types, and on the non-negative values of unsigned types it
+    /// is the logical shift.
+    fn shift(
+        &mut self,
+        op: ast::BinaryOp,
+        a: i128,
+        b: i128,
+        ty: Type,
+        operator: Span,
+    ) -> Option<Value> {
+        let bits = ty.bits()?;
+        let Some(amount) = u32::try_from(b).ok().filter(|&amount| amount < bits) else {
+            self.diagnostics.push(
+                Diagnostic::error(format!("shift amount {b} is out of range for `{ty}`"))
+                    .with_code(codes::SHIFT_OUT_OF_RANGE)
+                    .with_primary(operator, format!("`{a} {} {b}` traps", op.as_str()))
+                    .with_note(format!("a `{ty}` can be shifted by 0 to {} bits", bits - 1)),
+            );
+            return None;
+        };
+        Some(Value::Int(if op == ast::BinaryOp::Shl {
+            wrap(a << amount, ty)
+        } else {
+            a >> amount
+        }))
     }
 
     fn overflow(&mut self, operation: String, ty: Type, operator: Span, note: Option<&str>) {
@@ -208,6 +245,20 @@ fn literal_value(literal: &ast::Literal, ty: Type, negative: bool) -> Option<Val
         ast::Literal::Char(c) => Value::Char(*c),
         ast::Literal::Bool(b) => Value::Bool(*b),
     })
+}
+
+/// The value of type `ty` whose bits are the low bits of `value` in two's
+/// complement.
+fn wrap(value: i128, ty: Type) -> i128 {
+    let Some(bits) = ty.bits() else {
+        return value;
+    };
+    let low = value.cast_unsigned() & ((1u128 << bits) - 1);
+    if ty.is_signed() && low >> (bits - 1) == 1 {
+        low.cast_signed() - (1i128 << bits)
+    } else {
+        low.cast_signed()
+    }
 }
 
 /// Returns `true` if `value` is in the range of the integer type `ty`.

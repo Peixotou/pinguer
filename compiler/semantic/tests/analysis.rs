@@ -2145,3 +2145,73 @@ mod evaluation {
         }
     }
 }
+
+mod bitwise_evaluation {
+    use super::*;
+    use pinguer_semantic::Value;
+
+    fn value(text: &str) -> Value {
+        let checked = check(text);
+        assert!(checked.codes.is_empty(), "{text:?}: {:?}", checked.messages);
+        let a = checked.symbol("A", 0);
+        checked.analysis.symbols()[a].value.clone().unwrap()
+    }
+
+    #[test]
+    fn bitwise_operators_are_evaluated() {
+        for (text, expected) in [
+            ("const A = 12 & 10", 8),
+            ("const A = 12 | 10", 14),
+            ("const A = 12 ^ 10", 6),
+            ("const A: i8 = -1 & 0x0F", 15),
+            ("const A: i8 = -128 | 1", -127),
+            ("const A = ~0", -1),
+            ("const A: u8 = ~0", 255),
+            ("const A: u16 = ~0x00FF", 0xFF00),
+            ("const A: i32 = ~5", -6),
+        ] {
+            assert_eq!(value(text), Value::Int(expected), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn shifts_are_evaluated() {
+        for (text, expected) in [
+            ("const A = 1 << 10", 1024),
+            // Bits shifted out of the type are lost.
+            ("const A: u8 = 0xFF << 4", 0xF0),
+            ("const A: i8 = 1 << 7", -128),
+            ("const A: i8 = 64 << 1", -128),
+            ("const A: u64 = 1 << 63", 1 << 63),
+            ("const A: i64 = 3 << 62", -(1 << 62)),
+            // `>>` is arithmetic for signed types, logical for unsigned ones.
+            ("const A: i8 = -128 >> 7", -1),
+            ("const A: i16 = -7 >> 1", -4),
+            ("const A: u8 = 0x80 >> 7", 1),
+            ("const A = 1024 >> 0", 1024),
+        ] {
+            assert_eq!(value(text), Value::Int(expected), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_shift_amount_out_of_range_is_reported_at_the_operator() {
+        for (text, operator) in [
+            ("const A: u8 = 1 << 8", "<<"),
+            ("const A: i8 = 1 >> 8", ">>"),
+            ("const A = 1 << 64", "<<"),
+            ("const A = 1 >> -1", ">>"),
+            ("const A: u32 = 1 << 32", "<<"),
+            ("const N: i16 = 16\nconst A: i16 = 1 << N", "<<"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P4022"], "{text:?}");
+            assert_eq!(checked.labelled, [operator], "{text:?}");
+        }
+        let checked = check("const A: u8 = 1 << 8");
+        assert_eq!(
+            checked.messages,
+            ["shift amount 8 is out of range for `u8`"]
+        );
+    }
+}

@@ -225,6 +225,9 @@ define_codes! {
     ARITHMETIC_OVERFLOW = 4020, "integer overflow at compile time";
     /// An integer division or remainder of constant operands by zero.
     DIVISION_BY_ZERO = 4021, "integer division by zero at compile time";
+    /// A shift of constant operands by an amount that is negative or not
+    /// smaller than the width of the type.
+    SHIFT_OUT_OF_RANGE = 4022, "shift amount out of range at compile time";
 }
 
 #[cfg(test)]
