@@ -146,3 +146,85 @@ crates. Two consequences for the design of those crates:
 * the formatter needs comments, which the lexer currently discards. A
   trivia-preserving mode (or a separate lossless syntax tree, as in
   rust-analyzer) will be decided when the formatter is designed.
+
+## 4. Requirements of the back end (Phase 04B)
+
+PIR lowering and code generation must give every operation the semantics
+that constant evaluation gives it (ADR-0033) and that the runtime assumes
+(ADR-0036): there is one semantics, which the specification defines.
+
+### 4.1 Input
+
+Lowering receives a `pinguer_driver::Program`, which exists only when no
+stage reported an error. It provides, without further analysis:
+
+* the syntax tree, whose node IDs are dense and in pre-order, with no error
+  nodes; operator chains are one node each, `first` and the pairs of
+  `rest`, folded from the left (ADR-0028);
+* `Analysis::type_of` for every expression except callees and the bases of
+  member accesses, and for every type written in the source;
+* `Analysis::symbol_of` for every name, callee, member access to
+  `io.print` or `io.println` (a `Builtin` symbol), assignment statement
+  (its target) and declaration; symbols give their kind, type, parameter
+  types and, for constants, their value;
+* `Program::entry`, the function `main`.
+
+Two forms need care: a prefix `-` applied directly to an integer literal
+is one negative literal (TYPE_SYSTEM.md §5.1), whose operand alone may not
+fit its type (`-128` in `i8`); and a floating-point literal is parsed
+directly at the type of its node. No other information is needed: the
+reachability of statements is a property of the control-flow graph that
+lowering builds, and the analysis guarantees that every path of a non-unit
+function ends with a `return` or in a loop that cannot complete.
+
+### 4.2 Operations
+
+* Integer `+`, `-`, `*` and negation trap on results outside the type
+  (`integer overflow`); `/` and `%` truncate toward zero, trap on a zero
+  divisor (`division by zero`, `remainder by zero`) and on the signed
+  minimum divided by −1 (`integer overflow`), `%` included.
+* Shifts trap on an amount that is negative or not smaller than the width
+  (`shift amount out of range`); `<<` keeps the bits that fit; `>>` is
+  arithmetic for signed types and logical for unsigned ones.
+* Floating-point arithmetic is IEEE 754 without fast-math flags; `%` is the
+  remainder of truncated division (`frem`); comparisons are ordered, except
+  `!=`, which is true for NaN.
+* Conversions follow TYPE_SYSTEM.md §7: integer to integer and `char` to
+  integer trap on values out of range, floating-point to integer truncates
+  and traps on NaN and on values out of range, compared with the exact
+  powers of two that bound the type (`conversion out of range`); integer to
+  floating-point and `f64` to `f32` round to nearest, ties to even.
+* Operands and arguments are evaluated from left to right; `&&` and `||`
+  evaluate their right operand only when needed.
+* `==` and `!=` on strings compare their lengths and bytes, never relying
+  on a terminating NUL.
+* A trap calls `pinguer_rt_trap` with its kind (ABI.md §5.2), which does
+  not return. Optimization must not remove a trap or move it across
+  observable behaviour (ERROR_HANDLING.md §2).
+
+### 4.3 Runtime calls and the entry point
+
+* `io.print(x)` calls the `pinguer_rt_print_*` function of `x`'s type,
+  with signed integers sign-extended to 64 bits, unsigned ones
+  zero-extended, a `bool` as a byte, a `char` as its scalar value and a
+  string as its address and byte length; `io.println(x)` then calls
+  `pinguer_rt_print_newline`.
+* String literals are constant data: their UTF-8 bytes, with their length.
+* The generated C `main` calls `pinguer_rt_start`, the Pinguer `main`, and
+  returns the result of `pinguer_rt_finish`.
+* Stack exhaustion must terminate the process (MEMORY_MODEL.md): frames
+  larger than a page need stack probes.
+
+### 4.4 Linking and tools
+
+* An executable links the generated code with the runtime library built
+  for its target (`Target::runtime_library`) and with the native libraries
+  that Rust's standard library needs there, which
+  `rustc --print native-static-libs` lists. Where the compiler finds the
+  runtime library is specified with `pinguer build`.
+* `clang` is located and run as [ADR-0026](../adr/0026-locating-and-invoking-clang.md)
+  requires, without a shell; its failures and the linker's are reported
+  with codes in the `P6001`–`P6999` range.
+* The default location of executables and the handling of temporary files
+  are specified with `pinguer build`; output paths are checked with
+  `pinguer_driver::check_output`.
