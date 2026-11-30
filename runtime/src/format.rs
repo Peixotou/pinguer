@@ -2,6 +2,8 @@
 //!
 //! Every function returns the bytes to write; none allocates.
 
+use std::fmt::{self, Write as _};
+
 /// Text of at most [`Text::CAPACITY`] bytes, built without allocating.
 #[derive(Clone, Copy)]
 pub struct Text {
@@ -34,6 +36,17 @@ impl Text {
     #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         self.bytes.get(..self.len).unwrap_or_default()
+    }
+}
+
+impl fmt::Write for Text {
+    /// Appends `text`, or fails without appending it if it does not fit.
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        if text.len() > Self::CAPACITY - self.len {
+            return Err(fmt::Error);
+        }
+        self.push(text.as_bytes());
+        Ok(())
     }
 }
 
@@ -73,6 +86,75 @@ pub fn signed(value: i64) -> Text {
     }
     digits(&mut text, value.unsigned_abs());
     text
+}
+
+/// An `f64`: see [`float32`].
+#[must_use]
+pub fn float64(value: f64) -> Text {
+    let special = special(
+        value.is_nan(),
+        value.is_infinite(),
+        value.is_sign_negative(),
+    );
+    special.unwrap_or_else(|| finite(value))
+}
+
+/// An `f32`: the shortest decimal digits that convert back to the same
+/// `f32`, with a leading `-` for negative values, negative zero included,
+/// and `inf`, `-inf` and `NaN` for the special values. When the decimal
+/// exponent *e* of the first significant digit is from −4 to 15, the value
+/// is written in positional notation, always with a `.`; otherwise as the
+/// digits with a `.` after the first one when there are several, `e` and
+/// the exponent: `1.0`, `0.0001`, `1e-5`, `1e16`, `-2.5e300`.
+#[must_use]
+pub fn float32(value: f32) -> Text {
+    let special = special(
+        value.is_nan(),
+        value.is_infinite(),
+        value.is_sign_negative(),
+    );
+    special.unwrap_or_else(|| finite(value))
+}
+
+/// The text of a NaN or an infinity, whatever the sign of a NaN.
+fn special(nan: bool, infinite: bool, negative: bool) -> Option<Text> {
+    let word: &[u8] = match (nan, infinite, negative) {
+        (true, ..) => b"NaN",
+        (false, true, false) => b"inf",
+        (false, true, true) => b"-inf",
+        (false, false, _) => return None,
+    };
+    let mut text = Text::new();
+    text.push(word);
+    Some(text)
+}
+
+/// A finite value. Rust's `{:e}` and `{}` write the shortest digits that
+/// convert back to the value in its own type, in scientific and positional
+/// notation respectively; they depend neither on the platform nor on the
+/// locale. The longest result, 24 bytes, fits a [`Text`].
+fn finite<T: fmt::Display + fmt::LowerExp>(value: T) -> Text {
+    let mut scientific = Text::new();
+    let _ = write!(scientific, "{value:e}");
+    let exponent = exponent(scientific.as_bytes());
+    if !exponent.is_some_and(|exponent| (-4..=15).contains(&exponent)) {
+        return scientific;
+    }
+    let mut positional = Text::new();
+    let _ = write!(positional, "{value}");
+    if !positional.as_bytes().contains(&b'.') {
+        positional.push(b".0");
+    }
+    positional
+}
+
+/// The exponent of a number in Rust's scientific notation, `1.5e-7`.
+fn exponent(scientific: &[u8]) -> Option<i32> {
+    let at = scientific.iter().position(|&byte| byte == b'e')?;
+    std::str::from_utf8(scientific.get(at + 1..)?)
+        .ok()?
+        .parse()
+        .ok()
 }
 
 /// Appends the decimal digits of `value`, without leading zeros.
@@ -168,6 +250,109 @@ mod tests {
             (i64::MAX, "9223372036854775807"),
         ] {
             assert_eq!(string(signed(value)), expected);
+        }
+    }
+
+    #[test]
+    fn f64_values_are_written_in_the_specified_notation() {
+        for (value, expected) in [
+            (1.0, "1.0"),
+            (0.0, "0.0"),
+            (-0.0, "-0.0"),
+            (-3.0, "-3.0"),
+            (100.0, "100.0"),
+            (0.5, "0.5"),
+            (0.1, "0.1"),
+            (0.1 + 0.2, "0.30000000000000004"),
+            (1234.5, "1234.5"),
+            // The exponent -4 is the smallest in positional notation.
+            (0.0001, "0.0001"),
+            (0.000_123_45, "0.00012345"),
+            (0.00001, "1e-5"),
+            (0.000_012_5, "1.25e-5"),
+            // And 15 the largest.
+            (1e15, "1000000000000000.0"),
+            (9_999_999_999_999_998.0, "9999999999999998.0"),
+            (1e16, "1e16"),
+            (123_456_789_012_345_680.0, "1.2345678901234568e17"),
+            (1.5e-7, "1.5e-7"),
+            (-2.5e300, "-2.5e300"),
+            (f64::MAX, "1.7976931348623157e308"),
+            (f64::MIN, "-1.7976931348623157e308"),
+            (f64::MIN_POSITIVE, "2.2250738585072014e-308"),
+            (5e-324, "5e-324"),
+            (f64::INFINITY, "inf"),
+            (f64::NEG_INFINITY, "-inf"),
+            (f64::NAN, "NaN"),
+            (-f64::NAN, "NaN"),
+        ] {
+            assert_eq!(string(float64(value)), expected, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn f32_values_have_the_shortest_digits_of_an_f32() {
+        for (value, expected) in [
+            (0.1f32, "0.1"),
+            (3.0, "3.0"),
+            (-0.0, "-0.0"),
+            (16_777_216.0, "16777216.0"),
+            (1e15, "1000000000000000.0"),
+            (1e16, "1e16"),
+            (f32::MAX, "3.4028235e38"),
+            (f32::MIN_POSITIVE, "1.1754944e-38"),
+            (1e-45, "1e-45"),
+            (f32::INFINITY, "inf"),
+            (f32::NEG_INFINITY, "-inf"),
+            (f32::NAN, "NaN"),
+        ] {
+            assert_eq!(string(float32(value)), expected, "{value:?}");
+        }
+    }
+
+    /// Pseudo-random bit patterns, so that every exponent is covered.
+    fn bits() -> impl Iterator<Item = u64> {
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        std::iter::repeat_with(move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        })
+    }
+
+    /// Checks the properties of the text of a finite value: it converts
+    /// back to the value, contains a `.` or an exponent, uses the notation
+    /// its exponent calls for, and fits easily.
+    fn check_finite<T>(text: &str, value: T)
+    where
+        T: std::str::FromStr + PartialEq + fmt::Debug + fmt::LowerExp + Copy,
+    {
+        assert_eq!(text.parse::<T>().ok(), Some(value), "{text}");
+        assert!(text.contains('.') || text.contains('e'), "{text}");
+        let scientific = format!("{value:e}");
+        let exponent = exponent(scientific.as_bytes()).unwrap_or_default();
+        assert_eq!(text.contains('e'), !(-4..=15).contains(&exponent), "{text}");
+        assert!(text.len() <= 24, "{text}");
+    }
+
+    #[test]
+    fn random_f64_values_round_trip() {
+        for bits in bits().take(200_000) {
+            let value = f64::from_bits(bits);
+            if value.is_finite() {
+                check_finite(&string(float64(value)), value);
+            }
+        }
+    }
+
+    #[test]
+    fn random_f32_values_round_trip() {
+        for bits in bits().take(200_000) {
+            let value = f32::from_bits((bits >> 32) as u32);
+            if value.is_finite() {
+                check_finite(&string(float32(value)), value);
+            }
         }
     }
 
