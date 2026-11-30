@@ -54,8 +54,11 @@ still traps at run time".
   function runs, and traps at run time otherwise. Certain to execute means:
   in a statement of the function body or of a block nested in it only
   through blocks, before any `return`, and not in the right operand of
-  `&&` or `||`; the condition of an `if` statement's first branch and of a
-  `while` statement count as well. Branches, loop bodies and later
+  `&&` or `||` whose left operand is not constant; the condition of an `if`
+  statement's first branch and of a `while` statement count as well. A
+  constant `&&` or `||` is evaluated as at run time, so its right operand
+  is certain to execute when the left one does not decide the result:
+  `true && 1 / 0 == 0` is reported, `false && 1 / 0 == 0` is not. Branches, loop bodies and later
   conditions do not. Nothing after an operation certain to trap is certain
   to execute, since the trap ends the run: only the first such operation of
   a function is reported.

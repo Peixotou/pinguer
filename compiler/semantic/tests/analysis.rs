@@ -2622,6 +2622,19 @@ mod folding {
     }
 
     #[test]
+    fn right_operands_of_constant_logical_operators_execute_when_needed() {
+        for (text, codes) in [
+            ("let b = true && 1 / 0 == 0", &["P4021"][..]),
+            ("let b = false || 1 / 0 == 0", &["P4021"]),
+            ("let b = false && 1 / 0 == 0", &[]),
+            ("let b = true || 1 / 0 == 0", &[]),
+        ] {
+            let text = format!("func main() {{\n    {text}\n}}");
+            assert_eq!(check(&text).codes, codes, "{text:?}");
+        }
+    }
+
+    #[test]
     fn nothing_after_an_operation_certain_to_trap_is_reported() {
         for text in [
             "func main() {\n    let x = 1 / 0\n    let y: i8 = 127 + 1\n}",
