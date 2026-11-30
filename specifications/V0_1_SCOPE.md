@@ -13,22 +13,22 @@ fully specified, fully implemented and thoroughly tested.
 | UTF-8 source files, `.pgr` extension | [LEXICAL_STRUCTURE.md](LEXICAL_STRUCTURE.md) | **Implemented** (loading and validation) |
 | Lexical analysis | [LEXICAL_STRUCTURE.md](LEXICAL_STRUCTURE.md) | **Implemented** |
 | Source locations and spans | [COMPILATION_MODEL.md](COMPILATION_MODEL.md) | **Implemented** |
-| Diagnostics (human and JSON) | [docs/architecture/DIAGNOSTICS.md](../docs/architecture/DIAGNOSTICS.md) | **Implemented** (infrastructure; lexical and syntax diagnostics) |
+| Diagnostics (human and JSON) | [docs/architecture/DIAGNOSTICS.md](../docs/architecture/DIAGNOSTICS.md) | **Implemented** (infrastructure; lexical, syntax and semantic diagnostics) |
 | Parsing to an AST with error recovery | [GRAMMAR.ebnf](GRAMMAR.ebnf) | **Implemented** |
-| Name resolution | [LANGUAGE_SPECIFICATION.md §5](LANGUAGE_SPECIFICATION.md#5-declarations-and-bindings-normative-v01) | Not started |
-| Static type checking with local inference | [TYPE_SYSTEM.md](TYPE_SYSTEM.md) | Not started |
-| Primitive types: `bool`, `i8`–`i64`, `u8`–`u64`, `int`, `f32`, `f64`, `char`, `string`, `()` | [TYPE_SYSTEM.md](TYPE_SYSTEM.md) | Not started |
-| `let`, `var`, `const` | [LANGUAGE_SPECIFICATION.md §5](LANGUAGE_SPECIFICATION.md#5-declarations-and-bindings-normative-v01) | Not started |
-| Functions, calls, recursion | [LANGUAGE_SPECIFICATION.md §6](LANGUAGE_SPECIFICATION.md#6-functions-normative-v01) | Not started |
-| Arithmetic, bitwise, comparison and logical expressions | [TYPE_SYSTEM.md §6](TYPE_SYSTEM.md#6-operators) | Not started |
-| Checked conversions with `as` | [TYPE_SYSTEM.md §7](TYPE_SYSTEM.md#7-conversions) | Not started |
-| `if` / `else`, `while`, `break`, `continue`, `return` | [LANGUAGE_SPECIFICATION.md §7](LANGUAGE_SPECIFICATION.md#7-control-flow-normative-v01) | Not started |
-| Immutable string literals, string equality | [TYPE_SYSTEM.md](TYPE_SYSTEM.md#strings) | Not started |
-| Traps for overflow, division by zero, invalid conversions | [ERROR_HANDLING.md](ERROR_HANDLING.md#2-traps-normative-v01) | Not started |
-| `import std.io`; `io.print`, `io.println` | [STANDARD_LIBRARY.md](STANDARD_LIBRARY.md) | Not started |
+| Name resolution | [LANGUAGE_SPECIFICATION.md §5](LANGUAGE_SPECIFICATION.md#5-declarations-and-bindings-normative-v01) | **Implemented** |
+| Static type checking with local inference | [TYPE_SYSTEM.md](TYPE_SYSTEM.md) | **Implemented** |
+| Primitive types: `bool`, `i8`–`i64`, `u8`–`u64`, `int`, `f32`, `f64`, `char`, `string`, `()` | [TYPE_SYSTEM.md](TYPE_SYSTEM.md) | **Front end implemented** (checked by `pinguer check`; no code generation yet) |
+| `let`, `var`, `const` | [LANGUAGE_SPECIFICATION.md §5](LANGUAGE_SPECIFICATION.md#5-declarations-and-bindings-normative-v01) | **Front end implemented** (checked by `pinguer check`; no code generation yet); constants are evaluated |
+| Functions, calls, recursion | [LANGUAGE_SPECIFICATION.md §6](LANGUAGE_SPECIFICATION.md#6-functions-normative-v01) | **Front end implemented** (checked by `pinguer check`; no code generation yet) |
+| Arithmetic, bitwise, comparison and logical expressions | [TYPE_SYSTEM.md §6](TYPE_SYSTEM.md#6-operators) | **Front end implemented** (checked by `pinguer check`; no code generation yet); evaluated in constant expressions |
+| Checked conversions with `as` | [TYPE_SYSTEM.md §7](TYPE_SYSTEM.md#7-conversions) | **Front end implemented** (checked by `pinguer check`; no code generation yet); evaluated in constant expressions |
+| `if` / `else`, `while`, `break`, `continue`, `return` | [LANGUAGE_SPECIFICATION.md §7](LANGUAGE_SPECIFICATION.md#7-control-flow-normative-v01) | **Front end implemented** (checked by `pinguer check`; no code generation yet), including missing returns and loop control |
+| Immutable string literals, string equality | [TYPE_SYSTEM.md](TYPE_SYSTEM.md#strings) | **Front end implemented** (checked by `pinguer check`; no code generation yet) |
+| Traps for overflow, division by zero, invalid conversions | [ERROR_HANDLING.md](ERROR_HANDLING.md#2-traps-normative-v01) | Compile-time detection only: in constant expressions, and in function bodies where certain to execute ([ADR-0033](../docs/adr/0033-constant-evaluation.md)); run-time traps need code generation |
+| `import std.io`; `io.print`, `io.println` | [STANDARD_LIBRARY.md](STANDARD_LIBRARY.md) | **Front end implemented** (checked by `pinguer check`; no code generation yet) |
 | Typed intermediate representation (PIR) | [COMPILATION_MODEL.md](COMPILATION_MODEL.md) | Not started |
 | Native executables through LLVM | [COMPILATION_MODEL.md](COMPILATION_MODEL.md) | Not started (toolchain path validated, see ADR-0003) |
-| CLI: `version`, `help`, `check`, `build`, `run` | [docs/architecture/CLI.md](../docs/architecture/CLI.md) | `version`, `help`, `debug tokens` and `debug ast` implemented |
+| CLI: `version`, `help`, `check`, `build`, `run` | [docs/architecture/CLI.md](../docs/architecture/CLI.md) | `version`, `help`, `check`, `debug tokens` and `debug ast` implemented |
 | Automated tests and cross-platform CI | [docs/architecture/TESTING_STRATEGY.md](../docs/architecture/TESTING_STRATEGY.md) | Implemented for existing components |
 | Build documentation | [docs/BUILDING.md](../docs/BUILDING.md) | Implemented |
 

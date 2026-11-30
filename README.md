@@ -25,8 +25,9 @@ newline-terminated statements. See the
 | Diagnostics, human and JSON (`compiler/diagnostics`) | Implemented |
 | Lexer (`compiler/lexer`) | Implemented |
 | Syntax tree and parser (`compiler/ast`, `compiler/parser`) | Implemented |
-| Semantic analysis, code generation | Not started |
-| CLI (`cli`) | `help`, `version`, `debug tokens` and `debug ast` only |
+| Semantic analysis: names, types, constants, control flow (`compiler/semantic`) | Implemented |
+| Code generation and runtime | Not started |
+| CLI (`cli`) | `help`, `version`, `check`, `debug tokens` and `debug ast` only |
 
 The phases toward v0.1.0 are described in [ROADMAP.md](ROADMAP.md).
 
@@ -60,9 +61,31 @@ func main() {
 }
 ```
 
-The commands that process source code today print the token stream and the
-syntax tree. Their output formats are unstable and meant for compiler
-development:
+`pinguer check` reports the lexical, syntax and semantic errors of a program
+without generating code, and prints nothing when there are none:
+
+```console
+$ cargo run -p pinguer_cli -- check examples/fibonacci.pgr
+$ echo $?
+0
+```
+
+For a file whose `main` function contains `let x: bool = 1`, standard error
+is:
+
+```text
+error[P4001]: expected `bool`, found `i64`
+ --> bad.pgr:2:19
+  |
+2 |     let x: bool = 1
+  |            ---- expected because of this annotation
+  |                   ^ this has type `i64`
+
+error: aborting due to 1 previous error
+```
+
+The `debug` commands print the token stream and the syntax tree. Their
+output formats are unstable and meant for compiler development:
 
 ```console
 $ cargo run -p pinguer_cli -- debug tokens examples/hello.pgr
