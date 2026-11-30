@@ -56,12 +56,14 @@ const SIZES: [usize; 8] = [
 /// Input shapes: a prefix, then a unit repeated up to the requested size.
 /// The first five were chosen for the lexer; at the top level, `let` is a
 /// misplaced declaration, reported once, after which recovery skips to the
-/// next item, so all of `many_valid_lines` becomes one error item. The last
-/// three are valid programs, or nearly: the body of `many_statements` is
-/// not closed. In the last three, each unit has its own names: `{i}` is the
-/// number of the unit, from 1, and `{p}` that of the previous one; they are
-/// valid programs but for the unit cut at the end, and the body of
-/// `many_bindings` is not closed.
+/// next item, so all of `many_valid_lines` becomes one error item.
+/// `long_expression`, `many_statements` and `many_functions` were chosen
+/// for the parser: they are valid programs, or nearly, since the body of
+/// `many_statements` is not closed. `calling_functions`, `many_constants`
+/// and `many_bindings` were chosen for semantic analysis: each unit has its
+/// own names, `{i}` being the number of the unit, from 1, and `{p}` that of
+/// the previous one, so that they are valid programs but for the unit cut
+/// at the end, and the body of `many_bindings` is not closed.
 const SHAPES: [(&str, &str, &str); 11] = [
     ("long_valid_line", "", "let x = y + 1 "),
     ("long_invalid_line", "", "$"),
