@@ -208,9 +208,11 @@ impl<'a> Analyzer<'a> {
                 self.print(builtin, args, span);
                 return Type::Unit;
             }
-            _ => {
-                let kind = symbol.kind;
-                self.not_callable(callee, Some(kind));
+            kind => {
+                // An unknown module has been reported.
+                if kind != SymbolKind::Module(None) {
+                    self.not_callable(callee, Some(kind));
+                }
                 for arg in args {
                     self.expr(arg, None);
                 }

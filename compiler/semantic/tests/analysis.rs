@@ -880,6 +880,12 @@ mod calls {
         let checked = body("    missing(undefined)");
         assert_eq!(checked.codes, ["P3004", "P3004"]);
     }
+
+    #[test]
+    fn calls_of_an_unknown_module_are_not_reported_again() {
+        let checked = check("import std.net\nfunc main() {\n    net()\n    net(undefined)\n}");
+        assert_eq!(checked.codes, ["P3002", "P3004"]);
+    }
 }
 
 mod values {
