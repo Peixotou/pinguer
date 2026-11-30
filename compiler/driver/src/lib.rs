@@ -2,5 +2,7 @@
 //! order, and hands later stages only what the earlier ones accepted.
 
 mod frontend;
+mod target;
 
 pub use frontend::{Frontend, Program, frontend};
+pub use target::{Arch, ByteOrder, ExecutableFormat, Os, Target};
