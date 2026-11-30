@@ -27,6 +27,7 @@ reasoning behind the structure is in the [ADRs](../adr/README.md).
                 │                    │ constants, control flow → side tables
                 └─────────┬──────────┘
                           ▼
+                          ▼  pinguer_driver: Program, only without errors [implemented]
                 ┌────────────────────┐
                 │ PIR lowering       │ typed CFG per function                [planned: compiler/ir]
                 └─────────┬──────────┘
@@ -36,8 +37,11 @@ reasoning behind the structure is in the [ADRs](../adr/README.md).
                 └─────────┬──────────┘
                           ▼
                      clang (external): optimize, assemble, link → executable
+                          ▲
+                     pinguer_runtime: static library linked into it        [implemented; linking planned]
 
  Every stage reports to pinguer_diagnostics (Diagnostic, Diagnostics, renderers) [implemented]
+ pinguer_driver runs the front-end stages in order for the CLI             [implemented]
 ```
 
 Stages of a conventional multi-IR compiler pipeline that are **not** separate
@@ -65,7 +69,9 @@ Existing crates:
 | `compiler/ast` | `pinguer_ast` | Implemented: syntax tree, node IDs, text rendering ([ADR-0028](../adr/0028-ast-representation.md)) | source |
 | `compiler/parser` | `pinguer_parser` | Implemented: tokens to AST, recovery and limits ([ADR-0027](../adr/0027-parser-architecture.md) to [ADR-0030](../adr/0030-parser-resource-limits.md)) | source, diagnostics, lexer, ast |
 | `compiler/semantic` | `pinguer_semantic` | Implemented: name resolution, type checking, constant evaluation and control-flow checks, recorded in symbols and side tables keyed by node IDs ([ADR-0031](../adr/0031-semantic-analysis-architecture.md) to [ADR-0035](../adr/0035-control-flow-analysis.md)) | source, diagnostics, ast |
-| `cli` | `pinguer_cli` (binary `pinguer`) | Partially implemented | all stages |
+| `compiler/driver` | `pinguer_driver` | Implemented: the front-end pipeline, the checked `Program`, targets and artifact paths ([ADR-0037](../adr/0037-compiler-driver.md)) | source, diagnostics, lexer, ast, parser, semantic |
+| `runtime` | `pinguer_runtime` | Implemented: the C interface of ABI.md §5, output buffering, number formatting, trap and write-error reports, termination; built as a static library ([ADR-0036](../adr/0036-runtime-architecture.md)) | — |
+| `cli` | `pinguer_cli` (binary `pinguer`) | Partially implemented | driver and the front-end stages |
 
 Planned components. A directory is created together with its first real code
 ([ADR-0023](../adr/0023-no-placeholder-directories.md)); the
@@ -73,17 +79,18 @@ names below are the intended locations, not existing directories.
 
 | Directory | Phase | Role | Depends on |
 |---|---|---|---|
-| `compiler/ir` | 04 | PIR: typed, target-independent control-flow graph ([ADR-0004](../adr/0004-intermediate-representations.md)) | semantic |
-| `compiler/codegen` | 04 | PIR to textual LLVM IR, driving `clang` ([ADR-0003](../adr/0003-llvm-via-textual-ir-and-clang.md)) | ir |
-| `runtime` | 04 | Entry point, output buffering, number formatting and trap reporting; the implementation strategy is an open question in ADR-0003 | — |
-| `stdlib` | 04 | Standard library; v0.1 provides only `std.io` ([STANDARD_LIBRARY.md](../../specifications/STANDARD_LIBRARY.md)) | — |
+| `compiler/ir` | 04B | PIR: typed, target-independent control-flow graph ([ADR-0004](../adr/0004-intermediate-representations.md)) | semantic |
+| `compiler/codegen` | 04B | PIR to textual LLVM IR, driving `clang` ([ADR-0003](../adr/0003-llvm-via-textual-ir-and-clang.md)) | ir |
+| `stdlib` | After v0.1 | Standard library code beyond the compiler's intrinsics; v0.1's `std.io` is `print` and `println`, intrinsics backed by the runtime ([STANDARD_LIBRARY.md](../../specifications/STANDARD_LIBRARY.md)) | — |
 
 A PIR optimizer is deferred: v0.1 relies on LLVM's optimization pipeline.
 
-A **driver** crate that owns a compilation session (options, source map,
-diagnostics, stage orchestration) will be extracted from the CLI when the
-second consumer appears (the test harness for compiled programs or the
-language server). Today the CLI calls the stages directly.
+The **driver** runs the front end for the CLI and gives later stages a
+`Program` only when no stage reported an error. The build options, the
+location of `clang` and of the runtime library, and temporary files are
+added with `pinguer build`, their first user (ADR-0037). The runtime
+depends on no compiler crate, and no compiler crate depends on it; only
+the driver's tests use it, to compare it with constant evaluation.
 
 ## 3. Cross-cutting design rules
 
