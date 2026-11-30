@@ -39,8 +39,20 @@ impl Text {
 
 /// `true` or `false`.
 #[must_use]
-pub fn bool(value: bool) -> &'static [u8] {
+pub fn boolean(value: bool) -> &'static [u8] {
     if value { b"true" } else { b"false" }
+}
+
+/// The UTF-8 encoding of the `char` whose scalar value is `value`, or
+/// `None` if `value` is not a Unicode scalar value, which the runtime
+/// interface does not allow (ABI.md §5.3).
+#[must_use]
+pub fn character(value: u32) -> Option<Text> {
+    let character = char::from_u32(value)?;
+    let mut utf8 = [0; 4];
+    let mut text = Text::new();
+    text.push(character.encode_utf8(&mut utf8).as_bytes());
+    Some(text)
 }
 
 /// A value of an unsigned integer type, in decimal.
@@ -93,8 +105,38 @@ mod tests {
 
     #[test]
     fn booleans_are_true_or_false() {
-        assert_eq!(bool(true), b"true");
-        assert_eq!(bool(false), b"false");
+        assert_eq!(boolean(true), b"true");
+        assert_eq!(boolean(false), b"false");
+    }
+
+    #[test]
+    fn characters_are_written_in_utf8() {
+        for (value, expected) in [
+            (0x61, &b"a"[..]),
+            (0x00, b"\0"),
+            (0xE9, "\u{e9}".as_bytes()),
+            (0x20AC, "\u{20ac}".as_bytes()),
+            (0x1F427, "\u{1f427}".as_bytes()),
+            (0x10FFFF, "\u{10ffff}".as_bytes()),
+        ] {
+            let text = character(value);
+            assert_eq!(text.as_ref().map(Text::as_bytes), Some(expected));
+        }
+    }
+
+    #[test]
+    fn every_scalar_value_is_a_character_and_nothing_else_is() {
+        for value in 0..=0x11_0000u32 {
+            let text = character(value);
+            let decoded = text
+                .as_ref()
+                .and_then(|text| std::str::from_utf8(text.as_bytes()).ok())
+                .and_then(|text| text.chars().next());
+            assert_eq!(decoded, char::from_u32(value), "{value:#x}");
+        }
+        for value in [0xD800, 0xDFFF, 0x11_0000, u32::MAX] {
+            assert!(character(value).is_none(), "{value:#x}");
+        }
     }
 
     #[test]
