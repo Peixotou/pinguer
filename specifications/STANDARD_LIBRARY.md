@@ -79,9 +79,14 @@ v0.1 provides a single module.
     settings.
 * Output is buffered; buffers are flushed when the program ends normally and
   before a trap message is written.
-* A write error (for example a closed pipe) terminates the program with a
-  non-zero exit status. **Unresolved:** whether this is a trap or a distinct
-  error path.
+* A write error (for example a closed pipe or a full disk) is not a trap:
+  the program violated no rule of the language. The line
+  `error: writing to standard output failed: <reason>` is written to
+  standard error, where `<reason>` describes the error in English, such as
+  `broken pipe`, and the process terminates with exit status 74 (`EX_IOERR`
+  in the BSD `sysexits.h` convention). No further Pinguer code runs. On
+  Unix-like systems, writing to a closed pipe is such an error rather than
+  a termination by the `SIGPIPE` signal.
 
 ## 3. Fundamental functions (Planned)
 
