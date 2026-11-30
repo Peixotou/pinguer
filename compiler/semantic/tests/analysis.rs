@@ -1154,7 +1154,7 @@ mod returns {
     }
 
     #[test]
-    fn a_path_that_reaches_the_end_is_reported_at_the_closing_brace() {
+    fn a_path_that_reaches_the_end_is_reported_at_the_return_type() {
         for body in [
             "",
             "    let x = 1",
@@ -1168,8 +1168,8 @@ mod returns {
             assert_eq!(codes(body), ["P4016"], "{body}");
         }
         let checked = check("func f() -> u8 {\n}");
-        assert_eq!(checked.labelled, ["}"]);
-        assert_eq!(checked.secondary, [vec!["u8".to_owned()]]);
+        assert_eq!(checked.labelled, ["u8"]);
+        assert_eq!(checked.secondary, [Vec::<String>::new()]);
         assert_eq!(
             checked.messages,
             ["`f` can reach its end without returning a value"]

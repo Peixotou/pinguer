@@ -49,7 +49,7 @@ fn check(text: &str, context: &dyn Fn() -> String) -> (String, Vec<Diagnostic>) 
 
     // Every semantic diagnostic has a code of name resolution or type
     // checking and a primary label in the file, and renders in both
-    // formats.
+    // formats. Every label starts and ends on a character boundary.
     for diagnostic in semantic {
         let code = diagnostic.code.map(|code| code.number() / 1000);
         assert!(matches!(code, Some(3 | 4)), "{diagnostic:?}: {}", context());
@@ -59,6 +59,14 @@ fn check(text: &str, context: &dyn Fn() -> String) -> (String, Vec<Diagnostic>) 
             "{diagnostic:?}: {}",
             context()
         );
+        for label in &diagnostic.labels {
+            let range = label.span.range();
+            assert!(
+                text.is_char_boundary(range.start) && text.is_char_boundary(range.end),
+                "{diagnostic:?}: {}",
+                context()
+            );
+        }
         assert!(!human::render(&map, diagnostic).is_empty());
         assert!(!json::render(&map, diagnostic).is_empty());
     }
@@ -308,6 +316,20 @@ fn the_examples_have_no_semantic_errors() {
     for text in examples() {
         let (_, diagnostics) = check(&text, &|| text.clone());
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+}
+
+/// Bodies left open at the end of the file, after a character of several
+/// bytes, as in a file being edited.
+#[test]
+fn unclosed_bodies_uphold_invariants() {
+    for text in [
+        "func f() -> int {\n    let x = \u{e9}",
+        "func f() -> int {\n    let x = \"\u{e9}",
+        "func f() -> int {\n    \u{1F427}",
+        "func main() {\n    while true {\n        let s = '\u{e9}",
+    ] {
+        check(text, &|| format!("{text:?}"));
     }
 }
 

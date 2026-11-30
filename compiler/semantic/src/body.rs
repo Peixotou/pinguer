@@ -38,23 +38,22 @@ impl<'a> Analyzer<'a> {
         let completes = self.stmts(&func.body.stmts);
         self.locals.leave();
         let (ret, span) = self.ret;
+        // Reported at the return type, which a function with one has: the
+        // tree does not record whether the body's `}` was written, so its
+        // span may end elsewhere in a file with syntax errors.
         if completes && !matches!(ret, Type::Unit | Type::Error) {
-            let end = func.body.span.end;
-            let brace = pinguer_source::Span::new(func.body.span.file, end - 1, end);
-            let mut diagnostic = Diagnostic::error(format!(
-                "`{}` can reach its end without returning a value",
-                func.name.name
-            ))
-            .with_code(codes::MISSING_RETURN)
-            .with_primary(
-                brace,
-                format!("expected a `return` of a value of type `{ret}`"),
-            )
-            .with_note("a function with a return type must return a value on every path");
-            if let Some(span) = span {
-                diagnostic = diagnostic.with_secondary(span, "return type declared here");
-            }
-            self.diagnostics.push(diagnostic);
+            let name = &func.name.name;
+            self.diagnostics.push(
+                Diagnostic::error(format!("`{name}` can reach its end without returning a value"))
+                    .with_code(codes::MISSING_RETURN)
+                    .with_primary(
+                        span.unwrap_or(func.name.span),
+                        format!("`{name}` must return a value of type `{ret}`"),
+                    )
+                    .with_note(
+                        "a function with a return type must return a value on every path, including the one that reaches the closing `}` of its body",
+                    ),
+            );
         }
     }
 

@@ -27,8 +27,10 @@ complete.
   expression, and the analysis does not evaluate it, so `while true` is
   treated like any other loop. A function that ends with one still needs a
   `return` after it.
-* **Missing returns** are reported at the closing `}` of the function body,
-  with the return type as a secondary label.
+* **Missing returns** are reported at the declared return type. The closing
+  `}` of the body would be a better place, but the tree does not record
+  whether it was written: in a file with syntax errors, the body's span may
+  end at another token.
 * **Loop context.** `break` and `continue` outside a `while` body are
   reported; inside one, they apply to the innermost loop.
 * **No warnings for unreachable code**: the specification has none.
