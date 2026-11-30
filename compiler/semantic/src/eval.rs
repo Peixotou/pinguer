@@ -89,7 +89,10 @@ impl Analyzer<'_> {
 
     /// Returns `true` if `expr` is a constant expression. If it is not, its
     /// largest constant subexpressions that execute whenever it does are
-    /// evaluated: not the right operands of `&&` and `||`.
+    /// evaluated: not the right operands of `&&` and `||`. In a chain,
+    /// which folds from the left (ADR-0028), the constant operands that
+    /// lead it are one such subexpression together with their operators:
+    /// `1 / 0 * a` is `(1 / 0) * a`.
     fn fold(&mut self, expr: &ast::Expr) -> bool {
         match &expr.kind {
             ast::ExprKind::Literal(_) | ast::ExprKind::Name(_) => self.is_constant(expr),
@@ -116,7 +119,17 @@ impl Analyzer<'_> {
                 if constant.iter().all(|&constant| constant) {
                     return true;
                 }
-                for (operand, constant) in operands().zip(constant) {
+                let leading = constant.iter().take_while(|&&constant| constant).count();
+                match leading {
+                    0 => {}
+                    1 => {
+                        self.eval(first);
+                    }
+                    _ => {
+                        self.chain(first, &rest[..leading - 1]);
+                    }
+                }
+                for (operand, constant) in operands().zip(constant).skip(leading) {
                     if constant {
                         self.eval(operand);
                     }

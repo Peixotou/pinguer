@@ -2580,6 +2580,25 @@ mod folding {
     }
 
     #[test]
+    fn the_constant_operands_that_lead_a_chain_are_folded_together() {
+        for (text, code, operator) in [
+            ("let b = 1 / 0 * a", "P4021", "/"),
+            ("let b = 9223372036854775807 + 1 + a", "P4020", "+"),
+            ("let b = 1 << 64 >> a", "P4022", "<<"),
+            ("let b = 2 * 3 - 1 / 0 + a", "P4021", "/"),
+            ("let b = a + 1 / 0", "P4021", "/"),
+        ] {
+            let text = format!("func main() {{\n    let a = 1\n    {text}\n}}");
+            let checked = check(&text);
+            assert_eq!(checked.codes, [code], "{text:?}");
+            assert_eq!(checked.labelled, [operator], "{text:?}");
+        }
+        // `(x + 1) + 9223372036854775807` has no constant operation.
+        let checked = check("func f(x: int) {\n    let b = x + 1 + 9223372036854775807\n}");
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+    }
+
+    #[test]
     fn traps_that_may_not_execute_are_left_to_run_time() {
         for text in [
             "func main() {\n    if false {\n        let x: i8 = 127 + 1\n    }\n}",
