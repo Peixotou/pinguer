@@ -2685,8 +2685,12 @@ mod folding {
 
     #[test]
     fn operands_of_an_erroneous_constant_chain_may_still_trap() {
-        let checked = check("func main() {\n    let b = (1 / 0) + \"s\"\n}");
-        assert_eq!(checked.codes, ["P4005", "P4021"]);
+        for statement in ["let b = (1 / 0) + \"s\"", "let b = (1 / 0) + \"s\" + a"] {
+            let checked = check(&format!(
+                "func main() {{\n    let a = 1\n    {statement}\n}}"
+            ));
+            assert_eq!(checked.codes, ["P4005", "P4021"], "{statement}");
+        }
     }
 
     #[test]

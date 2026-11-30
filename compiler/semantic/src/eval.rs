@@ -110,9 +110,27 @@ impl Analyzer<'_> {
             match item {
                 Pending::Nothing => {}
                 Pending::Expr(expr) => self.folded(|analyzer| analyzer.eval(expr)),
-                Pending::Prefix(first, rest) => {
-                    self.folded(|analyzer| analyzer.chain(first, rest));
-                }
+                Pending::Prefix(first, rest) => self.prefix(first, rest),
+            }
+        }
+    }
+
+    /// Evaluates the leading constant operands of a chain. If they have a
+    /// type error, the chain has no value, but its operands may still
+    /// trap: they are evaluated one by one, or only the first one of `&&`
+    /// and `||`, whose right operands may not execute.
+    fn prefix(&mut self, first: &ast::Expr, rest: &[ast::BinaryOperand]) {
+        if self.well_typed(first, rest) {
+            self.folded(|analyzer| analyzer.chain(first, rest));
+            return;
+        }
+        self.folded(|analyzer| analyzer.eval(first));
+        if !rest
+            .iter()
+            .any(|pair| matches!(pair.op, ast::BinaryOp::And | ast::BinaryOp::Or))
+        {
+            for pair in rest {
+                self.folded(|analyzer| analyzer.eval(&pair.operand));
             }
         }
     }
