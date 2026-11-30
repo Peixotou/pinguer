@@ -11,7 +11,7 @@
 * Expected output is written out in full in the test (snapshot style), so
   that any change in diagnostics or token streams is a visible diff in review.
 
-## 2. Current test suite (Phase 02)
+## 2. Current test suite (Phase 03)
 
 | Layer | Location | What it covers |
 |---|---|---|
@@ -25,10 +25,14 @@
 | Integration | `compiler/parser/tests/limits.rs` | The nesting limit for every kind of construct and for a mix of them, at and past the limit; the stack guarantee of ADR-0030 on a 1 MiB thread; 10,000 nesting levels and unclosed delimiters; the depth of the tree bounded by the nesting limit; unlimited lists |
 | Snapshot | `compiler/parser/tests/examples.rs` | The trees of the programs in `examples/`, compared with `compiler/parser/tests/snapshots/` |
 | Property | `compiler/parser/tests/robustness.rs` | 8,000 pseudo-random token sequences, including rejected characters and comments with line breaks; every truncation and every single-token deletion of the examples; every truncation of 150 expression statements that are not calls, nested in a block; and 2,000 generated valid programs: no panics, dense pre-order node IDs, a diagnostic for every error node (pointing into the node or at the token after it), no two parser diagnostics at the same span, spans that lie within their parent's and after their previous sibling's, a tree depth within the nesting limit, determinism, and no diagnostics for valid programs. In 400 more generated programs, a rejected character inserted before a random token is the only problem reported |
+| Unit | `compiler/semantic/src/*.rs` | Type predicates, ranges and names; scopes (declaration, lookup, shadowing and leaving in constant time); the lists of names in cycle diagnostics |
+| Integration | `compiler/semantic/tests/analysis.rs` | One module per area of the specification, which makes the module list the traceability matrix between the normative rules and the tests: literal inference and expected types, every operator family, conversions, calls and `io.print`/`println`, statements, assignments and mutability, returns and missing returns, loop control, names, imports and members, duplicates, the entry point, constants and their dependency order and cycles, constant expressions, the evaluation of every operator family and conversion with each trap, and the reporting of traps certain to execute in function bodies. Every `P3xxx` and `P4xxx` diagnostic, with its labels, and the types, symbols and constant values recorded |
+| Integration | `compiler/semantic/tests/limits.rs` | The stack guarantee of ADR-0030 for every recursive walk of the analysis: every kind of construct nested 256 levels deep, and a mix of them, on a 1 MiB thread; the values of constants nested at the limit |
+| Property | `compiler/semantic/tests/robustness.rs` | 9,000 pseudo-random token sequences, function bodies and constant initializers; every truncation of the examples and every single-token deletion and replacement in them; 1,500 generated programs with random names, types and operators: no panics, determinism of the analysis and its diagnostics, `P3`/`P4` codes with a primary label inside the file, a type for every expression but callees and member bases, and at least 25 distinct diagnostic codes reached |
 | Property | `compiler/lexer/tests/robustness.rs` | 9,000 pseudo-random inputs plus deep nesting: no panics, span invariants, newline invariants, determinism, and limited lexing reporting a prefix of unlimited lexing |
-| End-to-end | `cli/tests/cli.rs` | Running the `pinguer` binary: version, help, unavailable commands, usage errors in both formats, arguments that are not valid Unicode, token listing, the syntax tree of valid and invalid files, deep nesting, a closed standard output, human and JSON diagnostics, the diagnostic limit, missing, non-UTF-8 and directory inputs |
-| Scalability | `cli/tests/scalability.rs` | Inputs of up to 5 MB: lexical and syntax diagnostic output independent of input size, narrow excerpts on long lines, exact positions deep inside long Unicode lines and after many lines, a chain of a million operands and a hundred thousand functions parsed completely. No timings are asserted. |
-| Benchmark | `cli/benches/scalability.rs` | Not a test: times reading, loading, indexing, lexing, parsing, rendering and dropping the tree, position lookup, diagnostic rendering and listing separately for inputs from 10 KB to 10 MB, and prints the growth per doubling and the heap bytes and allocations per node of the syntax tree |
+| End-to-end | `cli/tests/cli.rs` | Running the `pinguer` binary: version, help, unavailable commands, usage errors in both formats, arguments that are not valid Unicode, token listing, the syntax tree of valid and invalid files, `check` on the examples and on files with semantic, syntax and lexical errors and without `main`, deep nesting, a closed standard output, human and JSON diagnostics, the diagnostic limit, missing, non-UTF-8 and directory inputs |
+| Scalability | `cli/tests/scalability.rs` | Inputs of up to 5 MB: lexical, syntax and semantic diagnostic output independent of input size, narrow excerpts on long lines, exact positions deep inside long Unicode lines and after many lines, a chain of a million operands and a hundred thousand functions parsed completely; checked completely: a constant chain of a million operands, a hundred thousand functions each calling the previous one, a hundred thousand constants in one dependency chain and a hundred thousand local bindings. No timings are asserted. |
+| Benchmark | `cli/benches/scalability.rs` | Not a test: times reading, loading, indexing, lexing, parsing, semantic analysis, rendering and dropping the tree, position lookup, diagnostic rendering and listing separately for inputs from 10 KB to 10 MB, and prints the growth per doubling, the heap bytes and allocations per node of the syntax tree and the bytes per node of the analysis |
 
 Commands:
 
@@ -48,12 +52,12 @@ on the input size.
 
 | Layer | When | Approach |
 |---|---|---|
-| Type-checking tests | Phase 03 | A directory of `.pgr` files annotated with expected diagnostics (`// error[P4001]` comments), checked by a harness |
+| Type-checking tests | Later | A directory of `.pgr` files annotated with expected diagnostics (`// error[P4001]` comments), checked by a harness. Today the integration tests of `compiler/semantic` state the expected diagnostics next to each input |
 | Diagnostic snapshots | Phase 03+ | Full rendered output of every diagnostic; today, tests check the code, message and labels of each |
 | Compile-and-run tests | Phase 04 | Programs with expected stdout, stderr and exit status, run on every CI platform; includes one test per trap condition |
 | LLVM IR snapshots | Phase 04 | Generated `.ll` for small programs |
 | Fuzzing | Before v0.1.0 | `cargo-fuzz` (libFuzzer) targets for the lexer and parser; at least 24 CPU-hours per target before release |
-| Property-based tests | Phase 03+ | Considered: `proptest` for type-checker invariants, if the dependency is justified |
+| Property-based tests | Later | Considered: `proptest` with shrinking, if the dependency is justified. Today the deterministic generators of the robustness tests check the invariants of the lexer, the parser and the analysis |
 | Differential tests | Phase 04+ | Constant folding versus run-time evaluation of the same expressions |
 | Benchmarks | After codegen | Compile-time benchmarks of the whole pipeline, extending the front-end benchmark; run-time benchmarks only with documented methodology. No performance claims without published measurements. |
 | Reproducible builds | Phase 04 | Build twice, compare executables |
