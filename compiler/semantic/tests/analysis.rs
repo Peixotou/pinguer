@@ -2215,3 +2215,84 @@ mod bitwise_evaluation {
         );
     }
 }
+
+mod float_evaluation {
+    use super::*;
+    use pinguer_semantic::Value;
+
+    fn values(text: &str) -> Vec<Option<Value>> {
+        let checked = check(text);
+        assert!(checked.codes.is_empty(), "{text:?}: {:?}", checked.messages);
+        checked
+            .analysis
+            .symbols()
+            .iter()
+            .filter(|symbol| symbol.kind == SymbolKind::Const)
+            .map(|symbol| symbol.value.clone())
+            .collect()
+    }
+
+    #[test]
+    fn floating_point_constants_are_evaluated() {
+        let values = values(
+            "const A = 1.5 + 2.25\nconst B = 0.1 + 0.2\nconst C: f32 = 0.1 + 0.2\nconst D = -2.5 * 4.0\nconst E = 7.5 % 2.0\nconst F = -7.5 % 2.0\nconst G = 1.0 / 4.0 - 0.25",
+        );
+        assert_eq!(
+            values,
+            [
+                Some(Value::F64(3.75)),
+                Some(Value::F64(0.1 + 0.2)),
+                Some(Value::F32(0.1f32 + 0.2f32)),
+                Some(Value::F64(-10.0)),
+                Some(Value::F64(1.5)),
+                // The remainder has the sign of the dividend.
+                Some(Value::F64(-1.5)),
+                Some(Value::F64(0.0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn floating_point_arithmetic_never_traps() {
+        let values = values(
+            "const A = 1.0 / 0.0\nconst B = -1.0 / 0.0\nconst C = 0.0 / 0.0\nconst D = 1e308 * 10.0\nconst E = -0.0\nconst F: f32 = 1.0 % 0.0",
+        );
+        assert_eq!(values[0], Some(Value::F64(f64::INFINITY)));
+        assert_eq!(values[1], Some(Value::F64(f64::NEG_INFINITY)));
+        assert!(matches!(values[2], Some(Value::F64(nan)) if nan.is_nan()));
+        assert_eq!(values[3], Some(Value::F64(f64::INFINITY)));
+        assert!(
+            matches!(values[4], Some(Value::F64(zero)) if zero == 0.0 && zero.is_sign_negative())
+        );
+        assert!(matches!(values[5], Some(Value::F32(nan)) if nan.is_nan()));
+    }
+
+    #[test]
+    fn f32_operations_round_to_f32() {
+        // 2^24 + 1 is not an `f32`.
+        let values = values(
+            "const A: f32 = 16777217.0\nconst B: f32 = 16777216.0 + 1.0\nconst C = 16777216.0 + 1.0",
+        );
+        assert_eq!(
+            values,
+            [
+                Some(Value::F32(16_777_216.0)),
+                Some(Value::F32(16_777_216.0)),
+                Some(Value::F64(16_777_217.0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn f32_literals_are_rounded_once() {
+        // Just above the midpoint between 1 and the next `f32`: rounded
+        // directly it is that next `f32`, but rounded first to the `f64`
+        // midpoint and then to `f32`, ties to even, it would be 1.
+        let digits = "1.00000005960464477539062501";
+        let once: f32 = digits.parse().unwrap();
+        let twice = digits.parse::<f64>().unwrap() as f32;
+        assert_ne!(once, twice);
+        let values = values(&format!("const A: f32 = {digits}"));
+        assert_eq!(values, [Some(Value::F32(once))]);
+    }
+}

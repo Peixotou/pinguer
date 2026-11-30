@@ -105,6 +105,8 @@ impl Analyzer<'_> {
                 None
             }
             (ast::UnaryOp::BitNot, Value::Int(a)) => Some(Value::Int(wrap(!a, ty))),
+            (ast::UnaryOp::Neg, Value::F32(a)) => Some(Value::F32(-a)),
+            (ast::UnaryOp::Neg, Value::F64(a)) => Some(Value::F64(-a)),
             _ => None,
         }
     }
@@ -121,6 +123,8 @@ impl Analyzer<'_> {
     ) -> Option<Value> {
         match (left, right) {
             (Value::Int(a), Value::Int(b)) => self.integer(op, a, b, ty, operator),
+            (Value::F32(a), Value::F32(b)) => float(op, a, b).map(Value::F32),
+            (Value::F64(a), Value::F64(b)) => float(op, a, b).map(Value::F64),
             _ => None,
         }
     }
@@ -240,10 +244,38 @@ fn literal_value(literal: &ast::Literal, ty: Type, negative: bool) -> Option<Val
             }
             Value::Int(value)
         }
-        ast::Literal::Float(_) => return None,
+        // Parsed directly at its type, so that it is rounded once; a
+        // literal that rounds to infinity has been reported.
+        ast::Literal::Float(digits) => match ty {
+            Type::F32 => Value::F32(digits.parse().ok().filter(|v: &f32| v.is_finite())?),
+            _ => Value::F64(digits.parse().ok().filter(|v: &f64| v.is_finite())?),
+        },
         ast::Literal::String(text) => Value::String(text.clone()),
         ast::Literal::Char(c) => Value::Char(*c),
         ast::Literal::Bool(b) => Value::Bool(*b),
+    })
+}
+
+/// A floating-point operation: IEEE 754 arithmetic with rounding to
+/// nearest, ties to even, which never traps; `%` is the remainder of
+/// truncated division, with the sign of the dividend, as C `fmod`
+/// (TYPE_SYSTEM.md §6.1). Rust's operators on `f32` and `f64` are these.
+fn float<F>(op: ast::BinaryOp, a: F, b: F) -> Option<F>
+where
+    F: std::ops::Add<Output = F>
+        + std::ops::Sub<Output = F>
+        + std::ops::Mul<Output = F>
+        + std::ops::Div<Output = F>
+        + std::ops::Rem<Output = F>,
+{
+    use ast::BinaryOp as B;
+    Some(match op {
+        B::Add => a + b,
+        B::Sub => a - b,
+        B::Mul => a * b,
+        B::Div => a / b,
+        B::Rem => a % b,
+        _ => return None,
     })
 }
 
