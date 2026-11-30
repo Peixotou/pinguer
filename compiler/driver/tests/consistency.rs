@@ -17,7 +17,7 @@ fn constant(declaration: &str) -> (Option<Value>, Type, Vec<String>) {
     let file = map.add("test.pgr", text).unwrap();
     let mut diagnostics = Diagnostics::new();
     let frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
-    let analysis = frontend.analysis.unwrap();
+    let analysis = frontend.analysis().unwrap();
     let symbol = analysis.symbols().iter().find(|s| &*s.name == "X").unwrap();
     let codes = diagnostics
         .iter()

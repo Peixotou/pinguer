@@ -49,7 +49,7 @@ fn a_valid_program_is_handed_on() {
         let program = frontend.program().expect("a valid program");
         let main = program.analysis().symbol(program.entry());
         assert_eq!(&*main.name, "main");
-        assert_eq!(program.tree().node_count, frontend.tree.node_count);
+        assert_eq!(program.tree().node_count, frontend.tree().node_count);
     }
 }
 
@@ -61,7 +61,7 @@ fn semantic_analysis_runs_only_without_lexical_or_syntax_errors() {
         "func main() {\n    $\n}\n",
     ] {
         let (frontend, diagnostics) = run(text);
-        assert!(frontend.analysis.is_none(), "{text:?}");
+        assert!(frontend.analysis().is_none(), "{text:?}");
         assert!(frontend.program().is_none(), "{text:?}");
         assert!(
             codes(&diagnostics)
@@ -81,7 +81,7 @@ fn a_program_with_semantic_errors_is_not_handed_on() {
         ("func main() {\n    let x: i8 = 127 + 1\n}\n", "P4020"),
     ] {
         let (frontend, diagnostics) = run(text);
-        assert!(frontend.analysis.is_some(), "{text:?}");
+        assert!(frontend.analysis().is_some(), "{text:?}");
         assert!(frontend.has_errors(), "{text:?}");
         assert!(frontend.program().is_none(), "{text:?}");
         assert_eq!(codes(&diagnostics), [code]);
@@ -123,6 +123,6 @@ fn errors_reported_before_the_front_end_do_not_count() {
     let mut diagnostics = Diagnostics::new();
     diagnostics.push(Diagnostic::error("an earlier problem"));
     let frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
-    assert!(frontend.analysis.is_some());
+    assert!(frontend.analysis().is_some());
     assert!(frontend.program().is_some());
 }

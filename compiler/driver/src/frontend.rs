@@ -6,15 +6,12 @@ use pinguer_diagnostics::Diagnostics;
 use pinguer_semantic::{Analysis, SymbolId};
 use pinguer_source::{FileId, SourceMap};
 
-/// What the front end produced for one file.
+/// What the front end produced for one file. It cannot be changed, so a
+/// [`Program`] is always the one the stages checked.
 #[derive(Debug)]
 pub struct Frontend {
-    /// The syntax tree, recovered from any syntax errors.
-    pub tree: ast::File,
-    /// The semantic analysis, or `None` if the lexer or the parser
-    /// reported an error, after which it is not run.
-    pub analysis: Option<Analysis>,
-    /// Whether a stage reported an error.
+    tree: ast::File,
+    analysis: Option<Analysis>,
     errors: bool,
 }
 
@@ -38,6 +35,19 @@ pub fn frontend(map: &SourceMap, file: FileId, diagnostics: &mut Diagnostics) ->
 }
 
 impl Frontend {
+    /// The syntax tree, recovered from any syntax errors.
+    #[must_use]
+    pub fn tree(&self) -> &ast::File {
+        &self.tree
+    }
+
+    /// The semantic analysis, or `None` if the lexer or the parser
+    /// reported an error, after which it is not run.
+    #[must_use]
+    pub fn analysis(&self) -> Option<&Analysis> {
+        self.analysis.as_ref()
+    }
+
     /// Returns `true` if a stage reported an error.
     #[must_use]
     pub fn has_errors(&self) -> bool {
