@@ -128,13 +128,31 @@ surrogate pair (`\udb40\udc41` for U+E0041), as RFC 8259 requires.
 | P0001–P0999 | Driver, files | P0001–P0004 |
 | P1001–P1999 | Lexical analysis | P1001–P1012 |
 | P2001–P2999 | Syntax | P2001–P2020 |
-| P3001–P3999 | Name resolution | — |
-| P4001–P4999 | Types | — |
+| P3001–P3999 | Name resolution and modules | P3001–P3009 |
+| P4001–P4999 | Types, control flow, constant evaluation | P4001–P4023 |
 | P5001–P5999 | Memory and ownership | — |
 | P6001–P6999 | Code generation, linking | — |
 | P9001–P9999 | Internal compiler errors | — |
 
 The authoritative list, with summaries, is `pinguer_diagnostics::codes::REGISTRY`.
+
+Semantic diagnostics (P3 and P4) are reported by `pinguer check`, for a
+file without lexical or syntax errors. Two rules keep them to one report
+per mistake:
+
+* an expression whose type cannot be determined has the *error type*, and
+  nothing is reported about its uses
+  ([ADR-0034](../adr/0034-semantic-error-propagation.md));
+* the traps that constant evaluation finds (P4020–P4023: overflow, division
+  or remainder by zero, shift amount out of range, conversion out of range)
+  are reported at the operation, in constant initializers always and in
+  function bodies only where the operation is certain to execute; evaluation
+  stops at the first trap of an expression, as at run time
+  ([ADR-0033](../adr/0033-constant-evaluation.md)).
+
+Diagnostics of constant initializers come before those of function bodies,
+in the order in which the constants are evaluated: a constant after those it
+refers to.
 
 ## 6. Planned
 
