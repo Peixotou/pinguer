@@ -53,7 +53,8 @@ still traps at run time".
   compile-time error when it is certain to execute whenever the enclosing
   function runs, and traps at run time otherwise. Certain to execute means:
   in a statement of the function body or of a block nested in it only
-  through blocks, before any `return`, and not in a right operand of `&&`
+  through blocks, reachable (ADR-0035), before any `return`, and not in
+  a right operand of `&&`
   or `||`, except among the constant operands that lead a chain of them:
   those are evaluated as at run time, so a right operand among them is
   certain to execute when the operands before it do not decide the result

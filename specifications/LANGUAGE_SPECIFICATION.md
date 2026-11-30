@@ -222,6 +222,20 @@ while i < 10 {
 * No parentheses around conditions; braces are mandatory.
 * `break` and `continue` apply to the innermost `while` loop and are errors
   outside a loop.
+* A `while` statement whose condition is a constant expression
+  ([METAPROGRAMMING.md §1](METAPROGRAMMING.md#1-constant-expressions-normative-v01))
+  with the value `true` cannot complete normally unless a reachable `break`
+  exits it; a `break` in a nested loop exits only that loop. Every other
+  `while` statement can complete normally.
+* A statement is reachable unless an earlier statement of the same block
+  cannot complete normally: `return`, `break`, `continue`, a block that
+  cannot complete normally, an `if` with an `else` none of whose branches
+  can complete normally, or a `while` statement as above. The branches of an
+  `if` and the body of a `while` are reachable when the statement is; the
+  conditions of `if` statements are not evaluated for this purpose, so
+  `if true { return }` can complete normally. Reachability decides whether
+  control can reach the end of a function (§6) and whether a loop can
+  complete; unreachable code is not an error.
 * In v0.1, `if` and blocks are statements, not expressions. Expression-oriented
   control flow (`if` and `match` producing values) is a
   [proposal](FUNCTIONAL_PROGRAMMING.md#expression-oriented-control-flow).

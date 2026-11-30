@@ -1,6 +1,7 @@
 # 0035. Control-flow analysis
 
-- Status: Accepted
+- Status: Accepted; amended 2026-11-30 (loops with a constant `true`
+  condition)
 - Date: 2026-11-28
 
 ## Context
@@ -23,10 +24,17 @@ complete.
   has an `else` and none of its branches can. Since no expression has the
   never type, the type representation has no variant for it; one is added
   with the first construct that needs it.
-* **Loops.** A `while` statement can always complete: its condition is an
-  expression, and the analysis does not evaluate it, so `while true` is
-  treated like any other loop. A function that ends with one still needs a
-  `return` after it.
+* **Loops.** As in Java, a `while` statement whose condition is a constant
+  expression with the value `true` cannot complete unless a reachable
+  `break` exits it; a `break` in a nested loop exits only that loop. Every
+  other `while` can complete. A `break` is reachable when no earlier
+  statement of its block, or of an enclosing block within the loop, cannot
+  complete; the branches of an `if` and the body of a `while` are reachable
+  when the statement is, whatever their conditions
+  (LANGUAGE_SPECIFICATION.md §7). The amendment of 2026-11-30 replaced the
+  original rule, under which every `while` could complete, so that a
+  function ending with `while true { … }` needed an unreachable `return`
+  after it.
 * **Missing returns** are reported at the declared return type. The closing
   `}` of the body would be a better place, but the tree does not record
   whether it was written: in a file with syntax errors, the body's span may
@@ -37,16 +45,24 @@ complete.
 
 ## Alternatives considered
 
-* **Treating `while true` without `break` as unable to complete**, as Java
-  does: accepts more programs, but makes the analysis depend on constant
-  conditions, which the specification does not mention. It remains open
-  for the maintainer.
+* **Every `while` can complete**, the original rule: needs no constant
+  evaluation, but rejects `func f() -> int { while true { return 1 } }`
+  without an unreachable `return` after the loop.
+* **Only the literal `true`**: purely syntactic, but `while T` with
+  `const T = true` would differ from `while true`.
+* **Taking `if` conditions into account**: `if true { return }` would end a
+  path, but each constant condition would decide what follows it, which
+  Java deliberately avoids for `if` so that code can be switched off with a
+  constant.
 * **A never type on statements**: the same information with a type that no
   expression can have.
 
 ## Consequences
 
 * PIR lowering can rely on every path of a non-unit function ending in a
-  `return`.
+  `return`, and a loop with a constant `true` condition and no reachable
+  `break` has no exit edge.
+* Unreachable statements are not certain to execute, so traps in them are
+  not reported at compile time (ADR-0033).
 * Adding `loop`, `panic` or functions returning `never` means adding the
   never type and teaching the analysis about it.
