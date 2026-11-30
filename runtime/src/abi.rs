@@ -94,9 +94,9 @@ pub extern "C" fn pinguer_rt_print_char(value: u32) {
 ///
 /// # Safety
 ///
-/// When `len` is not 0, `data` must be null, which is reported as a broken
-/// precondition, or point to `len` bytes that can be read until the
-/// function returns.
+/// When `len` is not 0, either `data` is null or `len` is above
+/// 2^63 − 1, which are reported as broken preconditions, or `data` must
+/// point to `len` bytes that can be read until the function returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pinguer_rt_print_str(data: *const u8, len: u64) {
     // SAFETY: the caller's guarantee is the one `bytes` requires.
@@ -118,9 +118,10 @@ pub extern "C" fn pinguer_rt_print_newline() {
 ///
 /// # Safety
 ///
-/// When `file_len` is not 0, `file` must be null, which is reported as a
-/// broken precondition, or point to `file_len` bytes that can be read
-/// until the function ends the program.
+/// When `file_len` is not 0, either `file` is null or `file_len` is above
+/// 2^63 − 1, which are reported as broken preconditions, or `file` must
+/// point to `file_len` bytes that can be read until the function ends the
+/// program.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pinguer_rt_trap(
     kind: u32,
