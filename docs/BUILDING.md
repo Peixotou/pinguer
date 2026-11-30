@@ -22,7 +22,10 @@ cargo fmt --all --check
 ```
 
 The `pinguer` executable is written to `target/debug/pinguer` (or
-`target/release/pinguer`; `.exe` on Windows).
+`target/release/pinguer`; `.exe` on Windows). The runtime library that
+programs will be linked with ([ADR-0036](adr/0036-runtime-architecture.md))
+is written next to it as `libpinguer_runtime.a`, or `pinguer_runtime.lib`
+on Windows; `cargo test` alone does not build it.
 
 ```sh
 cargo run -p pinguer_cli -- --version
