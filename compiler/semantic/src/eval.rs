@@ -76,6 +76,84 @@ impl Analyzer<'_> {
         }
     }
 
+    /// Evaluates the constant subexpressions of `expr`, an expression of a
+    /// function body, if it is certain to execute whenever the function
+    /// runs, and reports those that would trap (ADR-0033,
+    /// METAPROGRAMMING.md §1). An operation that is not certain to execute
+    /// is not reported: it still traps at run time if it executes.
+    pub(crate) fn fold_certain(&mut self, expr: &ast::Expr) {
+        if self.certain && !self.returned && self.fold(expr) {
+            self.eval(expr);
+        }
+    }
+
+    /// Returns `true` if `expr` is a constant expression. If it is not, its
+    /// largest constant subexpressions that execute whenever it does are
+    /// evaluated: not the right operands of `&&` and `||`.
+    fn fold(&mut self, expr: &ast::Expr) -> bool {
+        match &expr.kind {
+            ast::ExprKind::Literal(_) | ast::ExprKind::Name(_) => self.is_constant(expr),
+            ast::ExprKind::Paren(inner)
+            | ast::ExprKind::Unary { operand: inner, .. }
+            | ast::ExprKind::Cast { operand: inner, .. } => self.fold(inner),
+            ast::ExprKind::Binary { first, rest } => {
+                let logical = rest
+                    .first()
+                    .is_some_and(|pair| matches!(pair.op, ast::BinaryOp::And | ast::BinaryOp::Or));
+                if logical {
+                    let constant = self.fold(first);
+                    if constant && rest.iter().all(|pair| self.is_constant(&pair.operand)) {
+                        return true;
+                    }
+                    if constant {
+                        self.eval(first);
+                    }
+                    return false;
+                }
+                let operands =
+                    || std::iter::once(&**first).chain(rest.iter().map(|pair| &pair.operand));
+                let constant: Vec<bool> = operands().map(|operand| self.fold(operand)).collect();
+                if constant.iter().all(|&constant| constant) {
+                    return true;
+                }
+                for (operand, constant) in operands().zip(constant) {
+                    if constant {
+                        self.eval(operand);
+                    }
+                }
+                false
+            }
+            ast::ExprKind::Call { args, .. } => {
+                for arg in args {
+                    if self.fold(arg) {
+                        self.eval(arg);
+                    }
+                }
+                false
+            }
+            ast::ExprKind::Member { .. } | ast::ExprKind::Error => false,
+        }
+    }
+
+    /// Returns `true` if `expr` is a constant expression: literals and
+    /// constants, combined with operators and `as`.
+    fn is_constant(&self, expr: &ast::Expr) -> bool {
+        match &expr.kind {
+            ast::ExprKind::Literal(_) => true,
+            ast::ExprKind::Name(_) => self.symbol_of[expr.id.index()]
+                .is_some_and(|id| self.symbols[id.index()].kind == SymbolKind::Const),
+            ast::ExprKind::Paren(inner)
+            | ast::ExprKind::Unary { operand: inner, .. }
+            | ast::ExprKind::Cast { operand: inner, .. } => self.is_constant(inner),
+            ast::ExprKind::Binary { first, rest } => {
+                self.is_constant(first) && rest.iter().all(|pair| self.is_constant(&pair.operand))
+            }
+            ast::ExprKind::Call { .. } | ast::ExprKind::Member { .. } | ast::ExprKind::Error => {
+                false
+            }
+        }
+    }
+
     /// A chain of operators of one precedence level, folded from the left
     /// (ADR-0028). Every operand has the operand type, or the chain has an
     /// error that has been reported.

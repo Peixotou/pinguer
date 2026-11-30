@@ -91,6 +91,8 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         builtins: [None; 2],
         ret: (Type::Unit, None),
         loops: 0,
+        certain: false,
+        returned: false,
     };
     analyzer.collect(file);
     analyzer.signatures(file);
@@ -123,6 +125,13 @@ struct Analyzer<'a> {
     /// The number of `while` loops that enclose the statement being
     /// analysed.
     loops: u32,
+    /// Whether the statement being analysed is in the body of its function
+    /// or in blocks nested in it only through blocks, so that it executes
+    /// whenever the function runs unless a `return` comes first.
+    certain: bool,
+    /// Whether a `return` statement precedes the statement being analysed
+    /// in its function.
+    returned: bool,
 }
 
 impl Analyzer<'_> {

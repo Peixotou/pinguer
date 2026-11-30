@@ -23,6 +23,8 @@ impl<'a> Analyzer<'a> {
             )
         });
         self.loops = 0;
+        self.certain = true;
+        self.returned = false;
         self.locals.enter();
         for param in &func.params {
             let ty = self.types[param.ty.id.index()].unwrap_or(Type::Error);
@@ -93,20 +95,29 @@ impl<'a> Analyzer<'a> {
             }
             ast::StmtKind::If(if_stmt) => {
                 let mut completes = if_stmt.else_block.is_none();
+                // Only the first condition executes whenever the statement
+                // does.
+                let certain = self.certain;
                 for branch in &if_stmt.branches {
                     self.condition(&branch.cond);
+                    self.fold_certain(&branch.cond);
+                    self.certain = false;
                     completes |= self.block(&branch.block);
                 }
                 if let Some(block) = &if_stmt.else_block {
                     completes |= self.block(block);
                 }
+                self.certain = certain;
                 completes
             }
             ast::StmtKind::While { cond, body } => {
                 self.condition(cond);
+                self.fold_certain(cond);
+                let certain = std::mem::replace(&mut self.certain, false);
                 self.loops += 1;
                 self.block(body);
                 self.loops -= 1;
+                self.certain = certain;
                 true
             }
             ast::StmtKind::Break | ast::StmtKind::Continue if self.loops == 0 => {
@@ -131,6 +142,8 @@ impl<'a> Analyzer<'a> {
                 let found = self.expr(expr, Some(ret));
                 let reason = span.map(|span| (span, "return type declared here"));
                 self.require(ret, found, expr.span, reason);
+                self.fold_certain(expr);
+                self.returned = true;
                 false
             }
             ast::StmtKind::Return(None) if !matches!(self.ret.0, Type::Unit | Type::Error) => {
@@ -144,10 +157,15 @@ impl<'a> Analyzer<'a> {
                     diagnostic = diagnostic.with_secondary(span, "return type declared here");
                 }
                 self.diagnostics.push(diagnostic);
+                self.returned = true;
                 false
             }
             ast::StmtKind::Block(block) => self.block(block),
-            ast::StmtKind::Return(None) | ast::StmtKind::Break | ast::StmtKind::Continue => false,
+            ast::StmtKind::Return(None) => {
+                self.returned = true;
+                false
+            }
+            ast::StmtKind::Break | ast::StmtKind::Continue => false,
             ast::StmtKind::Error => true,
         }
     }
@@ -170,6 +188,8 @@ impl<'a> Analyzer<'a> {
         self.symbols[id.index()].ty = ty;
         if kind == SymbolKind::Const {
             self.symbols[id.index()].value = self.constant_value(binding, ty);
+        } else {
+            self.fold_certain(&binding.value);
         }
         self.declare_local(&binding.name, id);
     }
@@ -228,6 +248,7 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let found = self.expr(value, Some(ty));
+        self.fold_certain(value);
         self.require(
             ty,
             found,
@@ -271,6 +292,7 @@ impl<'a> Analyzer<'a> {
     /// literals and members alone are rejected here.
     fn expr_stmt(&mut self, expr: &'a ast::Expr) {
         let ty = self.expr(expr, None);
+        self.fold_certain(expr);
         let mut outermost = expr;
         while let ast::ExprKind::Paren(inner) = &outermost.kind {
             outermost = inner;

@@ -297,7 +297,7 @@ mod arithmetic {
 
     #[test]
     fn literal_chains_take_the_expected_type() {
-        let checked = body("    let r: u16 = 1 + 2 * (3 - 4)");
+        let checked = body("    let r: u16 = 1 + 2 * (4 - 3)");
         assert!(checked.codes.is_empty(), "{:?}", checked.messages);
         assert!(
             checked.types().iter().all(|&ty| ty == Some(Type::U16)),
@@ -760,7 +760,8 @@ mod conversions {
     #[test]
     fn a_literal_operand_has_its_default_type() {
         let checked = check("func f() {\n    let r = 300 as u8\n}");
-        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        // The conversion traps; the literal, an `i64`, is in range.
+        assert_eq!(checked.codes, ["P4023"], "{:?}", checked.messages);
         assert_eq!(checked.types(), [Some(Type::U8), Some(Type::I64)]);
     }
 
@@ -2532,5 +2533,87 @@ mod conversion_evaluation {
             checked.analysis.symbols()[checked.symbol("A", 0)].value,
             None
         );
+    }
+}
+
+mod folding {
+    use super::*;
+
+    #[test]
+    fn traps_certain_to_execute_are_reported() {
+        for (text, code) in [
+            ("func main() {\n    let x: i8 = 127 + 1\n}", "P4020"),
+            ("func main() {\n    var y = 1\n    y = 10 / 0\n}", "P4021"),
+            (
+                "func main() {\n    var y: u8 = 1\n    y += 1 << 8\n}",
+                "P4022",
+            ),
+            (
+                "import std.io\nfunc main() {\n    io.println(300 as u8)\n}",
+                "P4023",
+            ),
+            ("func f() -> int {\n    return 1 / 0\n}", "P4021"),
+            (
+                "func main() {\n    {\n        let x = 1 / 0\n    }\n}",
+                "P4021",
+            ),
+            // The condition of the first branch and of a loop.
+            ("func main() {\n    if 1 / 0 == 0 {\n    }\n}", "P4021"),
+            ("func main() {\n    while 1 % 0 == 0 {\n    }\n}", "P4021"),
+            // The largest constant subexpression of a larger expression.
+            (
+                "func main() {\n    let a = 1\n    let b = a + 1 / 0\n}",
+                "P4021",
+            ),
+            (
+                "func main() {\n    let a = true\n    let b = 1 / 0 == 0 && a\n}",
+                "P4021",
+            ),
+            (
+                "func f(a: int) {\n}\nfunc main() {\n    f((1 << 70) + 1)\n}",
+                "P4022",
+            ),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, [code], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn traps_that_may_not_execute_are_left_to_run_time() {
+        for text in [
+            "func main() {\n    if false {\n        let x: i8 = 127 + 1\n    }\n}",
+            "func main() {\n    let c = true\n    if c {\n    } else if 1 / 0 == 0 {\n    } else {\n        let x = 1 / 0\n    }\n}",
+            "func main() {\n    var c = false\n    while c {\n        let x = 1 / 0\n    }\n}",
+            // After a `return`, which may be taken.
+            "func f(c: bool) {\n    if c {\n        return\n    }\n    let x = 1 / 0\n}",
+            "func f() -> int {\n    return 1\n    let x = 1 / 0\n}",
+            // Right operands of `&&` and `||`.
+            "func main() {\n    let a = true\n    let b = a && 1 / 0 == 0\n    let c = a || 1 / 0 == 0\n}",
+            "func main() {\n    let b = false && 1 / 0 == 0\n}",
+            // Operands that are not constant.
+            "func main() {\n    let z = 0\n    let x = 1 / z\n    let y: i8 = 127\n    let w = y + 1\n}",
+        ] {
+            let checked = check(text);
+            assert!(checked.codes.is_empty(), "{text:?}: {:?}", checked.messages);
+        }
+    }
+
+    #[test]
+    fn constant_declarations_are_always_evaluated() {
+        let checked =
+            check("func main() {\n    if false {\n        const c: i8 = 127 + 1\n    }\n}");
+        assert_eq!(checked.codes, ["P4020"]);
+    }
+
+    #[test]
+    fn each_constant_subexpression_is_evaluated_once() {
+        let checked = check("func main() {\n    let a = 1\n    let b = a + (1 / 0) * a\n}");
+        assert_eq!(checked.codes, ["P4021"]);
+        let checked = check("func main() {\n    let a = 1\n    let b = a + 1 / 0 + 2 / 0\n}");
+        assert_eq!(checked.codes, ["P4021", "P4021"]);
+        let checked = check("const C: i8 = 100\nfunc main() {\n    let x = C + C\n}");
+        assert_eq!(checked.codes, ["P4020"]);
+        assert_eq!(checked.labelled, ["+"]);
     }
 }
