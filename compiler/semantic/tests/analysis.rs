@@ -359,6 +359,20 @@ mod arithmetic {
     }
 
     #[test]
+    fn the_operator_next_to_the_operand_that_gives_the_type_is_reported() {
+        for (text, operator) in [
+            ("    let r = 1 + 2 - \"s\"", "-"),
+            ("    let r = 1 * 'c' / 2", "*"),
+            ("    let r = true + 1 - 2", "+"),
+        ] {
+            let checked = body(text);
+            assert_eq!(checked.codes, ["P4005"], "{text:?}");
+            assert_eq!(checked.labelled, [operator], "{text:?}");
+            assert!(checked.messages[0].starts_with(&format!("operator `{operator}`")));
+        }
+    }
+
+    #[test]
     fn erroneous_operands_are_not_reported_again() {
         assert_eq!(body("    let r = missing + 1 + v").codes, ["P3004"]);
         assert_eq!(body("    let r = (true + true) * 2").codes, ["P4005"]);

@@ -86,13 +86,16 @@ impl<'a> Analyzer<'a> {
         }
         // The operands that have a type of their own are checked first, in
         // source order; the first of their types is the operand type.
-        let mut anchor: Option<(Type, Span)> = None;
-        for operand in operands().filter(|operand| !is_adaptive(operand)) {
+        let mut anchor: Option<(Type, Span, usize)> = None;
+        for (index, operand) in operands()
+            .enumerate()
+            .filter(|(_, operand)| !is_adaptive(operand))
+        {
             let ty = self.expr(operand, None);
-            anchor.get_or_insert((ty, operand.span));
+            anchor.get_or_insert((ty, operand.span, index));
         }
         let ty = match anchor {
-            Some((ty, _)) => ty,
+            Some((ty, ..)) => ty,
             None => expected
                 .filter(|&ty| level.passes_expectation() && level.accepts(head.op, ty))
                 .unwrap_or_else(|| default_type(first)),
@@ -109,7 +112,12 @@ impl<'a> Analyzer<'a> {
             }
         };
         if !valid {
-            self.invalid_operands(head.op, head.op_span, ty);
+            // The operator next to the operand that gave the type.
+            let pair = match anchor {
+                Some((.., index)) if index > 0 => &rest[index - 1],
+                _ => head,
+            };
+            self.invalid_operands(pair.op, pair.op_span, ty);
         }
         for operand in operands().filter(|operand| is_adaptive(operand)) {
             self.expr(operand, valid.then_some(ty));
@@ -120,7 +128,7 @@ impl<'a> Analyzer<'a> {
         // Every operand has the operand type.
         for operand in operands() {
             let found = self.types[operand.id.index()].unwrap_or(Type::Error);
-            let reason = anchor.map(|(_, span)| (span, "the operand type comes from here"));
+            let reason = anchor.map(|(_, span, _)| (span, "the operand type comes from here"));
             self.require(ty, found, operand.span, reason);
         }
         result(ty)
