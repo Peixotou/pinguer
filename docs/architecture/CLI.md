@@ -54,8 +54,8 @@ Each of these is recognised today and exits with status 3 and an explanation.
 
 | Command | Purpose | Planned for |
 |---|---|---|
-| `build <file>` | Compile to a native executable | Phase 04 |
-| `run <file>` | Build and run | Phase 04 |
+| `build <file>` | Compile to a native executable | Phase 04B |
+| `run <file>` | Build and run | Phase 04B |
 | `new <name>`, `init` | Create a package | After packages exist |
 | `test` | Run `@test` functions | After attributes exist |
 | `fmt` | Format source code | Tooling milestone |

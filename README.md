@@ -26,7 +26,9 @@ newline-terminated statements. See the
 | Lexer (`compiler/lexer`) | Implemented |
 | Syntax tree and parser (`compiler/ast`, `compiler/parser`) | Implemented |
 | Semantic analysis: names, types, constants, control flow (`compiler/semantic`) | Implemented |
-| Code generation and runtime | Not started |
+| Compiler driver: front-end pipeline, targets, artifact paths (`compiler/driver`) | Implemented |
+| Runtime library: output, formatting, traps, termination (`runtime`) | Implemented, tested on its own; not yet linked into programs |
+| PIR, code generation, linking | Not started |
 | CLI (`cli`) | `help`, `version`, `check`, `debug tokens` and `debug ast` only |
 
 The phases toward v0.1.0 are described in [ROADMAP.md](ROADMAP.md).

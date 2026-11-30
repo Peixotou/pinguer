@@ -6,8 +6,10 @@ Status: section 2 (traps) is **Normative (v0.1)**. Section 1 is **Planned**
 **Unresolved**.
 Implementation: traps whose operands are constants are detected at compile
 time where they are certain to happen
-([ADR-0033](../docs/adr/0033-constant-evaluation.md)); run-time traps and
-error values are not started.
+([ADR-0033](../docs/adr/0033-constant-evaluation.md)); the runtime reports
+traps and terminates the process as section 2 specifies
+([ADR-0036](../docs/adr/0036-runtime-architecture.md)); the run-time checks
+need code generation, and error values are not started.
 
 Pinguer distinguishes two kinds of failure:
 

@@ -4,7 +4,10 @@ Status: section 2 is **Normative (v0.1)**; section 3 is **Planned**
 ([ADR-0021](../docs/adr/0021-fundamental-library-functions.md)); the rest is
 **Proposal** or **Unresolved** as marked.
 Implementation: calls of `io.print` and `io.println` are checked by semantic
-analysis; the library itself, which needs the runtime, is not started.
+analysis, and the runtime implements their output, the representations,
+buffering and write errors of section 2
+([ADR-0036](../docs/adr/0036-runtime-architecture.md)); programs cannot call
+it until code generation exists.
 
 ## 1. Layering and prelude
 
