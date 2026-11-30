@@ -159,22 +159,19 @@ fn exponent(scientific: &[u8]) -> Option<i32> {
 
 /// Appends the decimal digits of `value`, without leading zeros.
 fn digits(text: &mut Text, mut value: u64) {
-    // `u64::MAX` has 20 digits.
-    let mut reversed = [0u8; 20];
-    let mut count = 0;
-    loop {
-        if let Some(digit) = reversed.get_mut(count) {
-            *digit = b'0' + (value % 10) as u8;
-        }
-        count += 1;
+    // `u64::MAX` has 20 digits; they are written from the last one, at the
+    // end of the array, and appended at once.
+    let mut digits = [0u8; 20];
+    let mut start = digits.len();
+    for digit in digits.iter_mut().rev() {
+        *digit = b'0' + (value % 10) as u8;
+        start -= 1;
         value /= 10;
         if value == 0 {
             break;
         }
     }
-    for digit in reversed.iter().take(count).rev() {
-        text.push(&[*digit]);
-    }
+    text.push(digits.get(start..).unwrap_or_default());
 }
 
 #[cfg(test)]
