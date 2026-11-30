@@ -2139,6 +2139,9 @@ mod evaluation {
             "const A = missing + 1",
             "const A = A + 1",
             "const X: i32 = 1\nconst Y: i64 = 2\nconst A = X + Y",
+            // Comparisons that do not apply, which are still `bool`.
+            "const A = \"a\" < \"b\"",
+            "const A = true < false",
         ] {
             let checked = check(text);
             assert!(!checked.codes.is_empty(), "{text:?}");

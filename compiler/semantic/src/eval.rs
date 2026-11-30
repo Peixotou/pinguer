@@ -168,14 +168,14 @@ impl Analyzer<'_> {
     }
 
     /// A chain of operators of one precedence level, folded from the left
-    /// (ADR-0028). Every operand has the operand type, or the chain has an
-    /// error that has been reported.
+    /// (ADR-0028). Every operand has the operand type, and the operators
+    /// apply to it, or the chain has an error that has been reported: a
+    /// comparison has the type `bool` even then (ADR-0034), but no value.
     fn chain(&mut self, first: &ast::Expr, rest: &[ast::BinaryOperand]) -> Option<Value> {
         let ty = self.types[first.id.index()]?;
-        if rest
-            .iter()
-            .any(|pair| self.types[pair.operand.id.index()] != Some(ty))
-        {
+        if rest.iter().any(|pair| {
+            self.types[pair.operand.id.index()] != Some(ty) || !crate::ops::applies(pair.op, ty)
+        }) {
             return None;
         }
         let mut value = self.eval(first)?;
