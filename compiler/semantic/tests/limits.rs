@@ -44,21 +44,21 @@ fn nested(kind: &str, levels: usize) -> String {
             "(".repeat(levels - 1),
             ")".repeat(levels - 1)
         ),
-        // In a function body, below the body's block: chains that are
-        // constant are evaluated whole, the others are folded operand by
-        // operand.
+        // In a function body, below the body's block: a constant chain is
+        // evaluated whole; the others are folded through the operands that
+        // always execute, every operand of an arithmetic chain and the
+        // first of a logical one, so the logical chains nest there, around
+        // a `let` binding, with constants as their other operands.
         "folded chains" | "folded logical chains" | "folded constant chains" => {
-            let (operand, op) = match kind {
-                "folded chains" => ("a", "+"),
-                "folded logical chains" => ("t", "&&"),
-                _ => ("1", "+"),
-            };
             let pairs = (levels - 1) / 2;
-            format!(
-                "func main() {{\n    let a = 1\n    let t = true\n    let x = {}{operand}{}\n}}",
-                format!("({operand} {op} ").repeat(pairs),
-                ")".repeat(pairs)
-            )
+            let x = match kind {
+                "folded chains" => format!("{}a{}", "(a + ".repeat(pairs), ")".repeat(pairs)),
+                "folded logical chains" => {
+                    format!("{}t{}", "(".repeat(pairs), " && T)".repeat(pairs))
+                }
+                _ => format!("{}1{}", "(1 + ".repeat(pairs), ")".repeat(pairs)),
+            };
+            format!("func main() {{\n    let a = 1\n    let t = true\n    let x = {x}\n}}")
         }
         // The function body is the first block.
         "blocks" => format!(
