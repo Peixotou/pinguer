@@ -13,6 +13,11 @@ publish = false
 [lib]
 crate-type = ["rlib", "staticlib"]
 
+# Starts itself in child processes, whose output it checks.
+[[test]]
+name = "interface"
+harness = false
+
 # The workspace's lints, except that unsafe code is denied rather than
 # forbidden, so that the module of the C interface can allow it, and that
 # undocumented unsafe blocks and panicking calls are errors (ADR-0036).
