@@ -56,7 +56,9 @@ still traps at run time".
   through blocks, before any `return`, and not in the right operand of
   `&&` or `||`; the condition of an `if` statement's first branch and of a
   `while` statement count as well. Branches, loop bodies and later
-  conditions do not.
+  conditions do not. Nothing after an operation certain to trap is certain
+  to execute, since the trap ends the run: only the first such operation of
+  a function is reported.
 
 ## Alternatives considered
 

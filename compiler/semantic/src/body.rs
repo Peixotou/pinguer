@@ -25,6 +25,7 @@ impl<'a> Analyzer<'a> {
         self.loops = 0;
         self.certain = true;
         self.returned = false;
+        self.trapped = false;
         self.locals.enter();
         for param in &func.params {
             let ty = self.types[param.ty.id.index()].unwrap_or(Type::Error);

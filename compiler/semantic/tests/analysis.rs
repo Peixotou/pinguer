@@ -2622,6 +2622,25 @@ mod folding {
     }
 
     #[test]
+    fn nothing_after_an_operation_certain_to_trap_is_reported() {
+        for text in [
+            "func main() {\n    let x = 1 / 0\n    let y: i8 = 127 + 1\n}",
+            "func f(a: int, b: int) {\n}\nfunc main() {\n    f(1 / 0, 2 / 0)\n}",
+            "func main() {\n    if 1 / 0 == 0 {\n    }\n    while 1 % 0 == 0 {\n    }\n}",
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, ["P4021"], "{text:?}");
+        }
+        // Each function runs on its own.
+        let checked =
+            check("func f() {\n    let x = 1 / 0\n}\nfunc main() {\n    let y = 2 / 0\n}");
+        assert_eq!(checked.codes, ["P4021", "P4021"]);
+        // Constants are evaluated whatever comes before them.
+        let checked = check("func main() {\n    let x = 1 / 0\n    const c: i8 = 127 + 1\n}");
+        assert_eq!(checked.codes, ["P4021", "P4020"]);
+    }
+
+    #[test]
     fn constant_declarations_are_always_evaluated() {
         let checked =
             check("func main() {\n    if false {\n        const c: i8 = 127 + 1\n    }\n}");
@@ -2632,8 +2651,9 @@ mod folding {
     fn each_constant_subexpression_is_evaluated_once() {
         let checked = check("func main() {\n    let a = 1\n    let b = a + (1 / 0) * a\n}");
         assert_eq!(checked.codes, ["P4021"]);
+        // The second division never executes: the first one traps.
         let checked = check("func main() {\n    let a = 1\n    let b = a + 1 / 0 + 2 / 0\n}");
-        assert_eq!(checked.codes, ["P4021", "P4021"]);
+        assert_eq!(checked.codes, ["P4021"]);
         let checked = check("const C: i8 = 100\nfunc main() {\n    let x = C + C\n}");
         assert_eq!(checked.codes, ["P4020"]);
         assert_eq!(checked.labelled, ["+"]);

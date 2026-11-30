@@ -80,11 +80,24 @@ impl Analyzer<'_> {
     /// function body, if it is certain to execute whenever the function
     /// runs, and reports those that would trap (ADR-0033,
     /// METAPROGRAMMING.md §1). An operation that is not certain to execute
-    /// is not reported: it still traps at run time if it executes.
+    /// is not reported: it still traps at run time if it executes. Nor is
+    /// anything after an operation certain to trap, which ends the run.
     pub(crate) fn fold_certain(&mut self, expr: &ast::Expr) {
-        if self.certain && !self.returned && self.fold(expr) {
-            self.eval(expr);
+        if self.certain && !self.returned && !self.trapped && self.fold(expr) {
+            self.folded(|analyzer| analyzer.eval(expr));
         }
+    }
+
+    /// Evaluates with `evaluate` a constant subexpression certain to
+    /// execute, unless an operation certain to trap comes before it, and
+    /// records whether it traps.
+    fn folded<T>(&mut self, evaluate: impl FnOnce(&mut Self) -> T) {
+        if self.trapped {
+            return;
+        }
+        let traps = self.traps;
+        evaluate(self);
+        self.trapped = self.traps != traps;
     }
 
     /// Returns `true` if `expr` is a constant expression. If it is not, its
@@ -109,7 +122,7 @@ impl Analyzer<'_> {
                         return true;
                     }
                     if constant {
-                        self.eval(first);
+                        self.folded(|analyzer| analyzer.eval(first));
                     }
                     return false;
                 }
@@ -122,16 +135,12 @@ impl Analyzer<'_> {
                 let leading = constant.iter().take_while(|&&constant| constant).count();
                 match leading {
                     0 => {}
-                    1 => {
-                        self.eval(first);
-                    }
-                    _ => {
-                        self.chain(first, &rest[..leading - 1]);
-                    }
+                    1 => self.folded(|analyzer| analyzer.eval(first)),
+                    _ => self.folded(|analyzer| analyzer.chain(first, &rest[..leading - 1])),
                 }
                 for (operand, constant) in operands().zip(constant).skip(leading) {
                     if constant {
-                        self.eval(operand);
+                        self.folded(|analyzer| analyzer.eval(operand));
                     }
                 }
                 false
@@ -139,7 +148,7 @@ impl Analyzer<'_> {
             ast::ExprKind::Call { args, .. } => {
                 for arg in args {
                     if self.fold(arg) {
-                        self.eval(arg);
+                        self.folded(|analyzer| analyzer.eval(arg));
                     }
                 }
                 false
@@ -273,7 +282,7 @@ impl Analyzer<'_> {
                 } else {
                     "remainder"
                 };
-                self.diagnostics.push(
+                self.trap(
                     Diagnostic::error(format!("{what} by zero"))
                         .with_code(codes::DIVISION_BY_ZERO)
                         .with_primary(operator, format!("`{a} {} 0` traps", op.as_str())),
@@ -325,7 +334,7 @@ impl Analyzer<'_> {
     ) -> Option<Value> {
         let bits = ty.bits()?;
         let Some(amount) = u32::try_from(b).ok().filter(|&amount| amount < bits) else {
-            self.diagnostics.push(
+            self.trap(
                 Diagnostic::error(format!("shift amount {b} is out of range for `{ty}`"))
                     .with_code(codes::SHIFT_OUT_OF_RANGE)
                     .with_primary(operator, format!("`{a} {} {b}` traps", op.as_str()))
@@ -385,7 +394,7 @@ impl Analyzer<'_> {
         if let Some(note) = note {
             diagnostic = diagnostic.with_note(note);
         }
-        self.diagnostics.push(diagnostic);
+        self.trap(diagnostic);
         None
     }
 
@@ -398,6 +407,12 @@ impl Analyzer<'_> {
         if let Some(note) = note {
             diagnostic = diagnostic.with_note(note);
         }
+        self.trap(diagnostic);
+    }
+
+    /// Reports an operation that traps.
+    fn trap(&mut self, diagnostic: Diagnostic) {
+        self.traps += 1;
         self.diagnostics.push(diagnostic);
     }
 }

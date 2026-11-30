@@ -146,8 +146,10 @@ per mistake:
 * the traps that constant evaluation finds (P4020–P4023: overflow, division
   or remainder by zero, shift amount out of range, conversion out of range)
   are reported at the operation, in constant initializers always and in
-  function bodies only where the operation is certain to execute; evaluation
-  stops at the first trap of an expression, as at run time
+  function bodies only where the operation is certain to execute. As at run
+  time, nothing after a trap is evaluated: the first trap of a constant
+  initializer is reported, and in a function body the first trap certain to
+  happen, after which nothing in the function is certain to execute
   ([ADR-0033](../adr/0033-constant-evaluation.md)).
 
 Diagnostics of constant initializers come before those of function bodies,

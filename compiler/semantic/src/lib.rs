@@ -93,6 +93,8 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         loops: 0,
         certain: false,
         returned: false,
+        trapped: false,
+        traps: 0,
     };
     analyzer.collect(file);
     analyzer.signatures(file);
@@ -132,6 +134,12 @@ struct Analyzer<'a> {
     /// Whether a `return` statement precedes the statement being analysed
     /// in its function.
     returned: bool,
+    /// Whether an operation certain to trap precedes the expression being
+    /// analysed in its function, so that nothing after it is certain to
+    /// execute.
+    trapped: bool,
+    /// The number of traps reported by constant evaluation.
+    traps: usize,
 }
 
 impl Analyzer<'_> {
