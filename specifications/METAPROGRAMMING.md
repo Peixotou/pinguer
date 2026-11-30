@@ -2,7 +2,9 @@
 
 Status: section 1 is **Normative (v0.1)**; section 3 is **Planned**
 ([ADR-0020](../docs/adr/0020-compiler-attributes.md)); the rest is **Proposal**.
-Implementation: not started.
+Implementation: constant expressions (section 1) are evaluated by semantic
+analysis ([ADR-0033](../docs/adr/0033-constant-evaluation.md)); the rest is
+not started.
 
 ## 1. Constant expressions (Normative v0.1)
 

@@ -2,7 +2,8 @@
 
 Status: sections 1–8 are **Normative (v0.1)**; section 9 onwards contains
 **Planned**, **Proposal** and **Unresolved** items, each marked.
-Implementation: not started.
+Implementation: sections 1–8 are checked by semantic analysis
+(`compiler/semantic`); code generation is not started.
 
 Pinguer is statically typed: every expression has a type known at compile
 time, and programs with type errors are rejected before code generation.

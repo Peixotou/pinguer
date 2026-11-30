@@ -2,7 +2,8 @@
 
 Status: section 1 is **Normative (v0.1)**; §2.3 (visibility) is **Planned**;
 the rest is **Proposal** or **Unresolved** as marked.
-Implementation: not started.
+Implementation: the imports of section 1 are resolved by semantic analysis;
+the rest is not started.
 
 ## 1. Imports in v0.1 (Normative v0.1)
 
