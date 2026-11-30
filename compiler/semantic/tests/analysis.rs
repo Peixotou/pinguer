@@ -2802,13 +2802,18 @@ mod loops {
     }
 
     #[test]
-    fn conditions_that_are_not_constant_values_can_complete() {
-        // An erroneous condition is reported once; a trapping one too, and
-        // neither is a constant `true`.
-        let text = "func f() -> int {\n    while missing {\n    }\n}";
-        assert_eq!(codes(text), ["P3004", "P4016"]);
-        let text = "func f() -> int {\n    while 1 / 0 == 0 {\n    }\n}";
-        assert_eq!(codes(text), ["P4021", "P4016"]);
+    fn an_erroneous_condition_causes_no_missing_return() {
+        // Whether the loop could complete is unknown: only the error in the
+        // condition is reported (ADR-0034).
+        for text in [
+            "func f() -> int {\n    while missing {\n    }\n}",
+            "func f() -> int {\n    while 1 / 0 == 0 {\n    }\n}",
+            "const T = 1 / 0 == 0\nfunc f() -> int {\n    while T {\n    }\n}",
+        ] {
+            let found = codes(text);
+            assert_eq!(found.len(), 1, "{text:?}: {found:?}");
+            assert_ne!(found[0], "P4016", "{text:?}");
+        }
     }
 
     #[test]

@@ -119,7 +119,7 @@ impl<'a> Analyzer<'a> {
             ast::StmtKind::While { cond, body } => {
                 self.condition(cond);
                 self.fold_certain(cond);
-                let forever = self.constant_condition(cond) == Some(true);
+                let forever = self.endless_condition(cond);
                 let certain = std::mem::replace(&mut self.certain, false);
                 self.loops.push(false);
                 self.block(body);

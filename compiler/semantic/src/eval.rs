@@ -497,20 +497,21 @@ impl Analyzer<'_> {
         self.diagnostics.push(diagnostic);
     }
 
-    /// Returns the value of a condition that is a constant expression,
-    /// which it may already have been evaluated as, so its traps are not
-    /// reported again. `None` if it is not constant, has an error or traps.
-    pub(crate) fn constant_condition(&mut self, cond: &ast::Expr) -> Option<bool> {
+    /// Returns `true` if a loop with the condition `cond` cannot complete
+    /// on its own: if `cond` is a constant expression with the value `true`
+    /// (LANGUAGE_SPECIFICATION.md §7). A condition with an error, including
+    /// a constant that traps or has no `bool` value, counts as well, so that
+    /// a missing return is not reported in consequence of it (ADR-0034).
+    /// The condition may already have been evaluated, so its traps are not
+    /// reported again.
+    pub(crate) fn endless_condition(&mut self, cond: &ast::Expr) -> bool {
         if !self.is_constant(cond) {
-            return None;
+            return self.types[cond.id.index()] == Some(Type::Error);
         }
         self.quiet = true;
         let value = self.eval(cond);
         self.quiet = false;
-        match value {
-            Some(Value::Bool(value)) => Some(value),
-            _ => None,
-        }
+        !matches!(value, Some(Value::Bool(false)))
     }
 }
 
