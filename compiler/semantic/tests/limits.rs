@@ -49,14 +49,22 @@ fn nested(kind: &str, levels: usize) -> String {
         // always execute, every operand of an arithmetic chain and the
         // first of a logical one, so the logical chains nest there, around
         // a `let` binding, with constants as their other operands.
-        "folded chains" | "folded logical chains" | "folded constant chains" => {
+        "folded chains"
+        | "folded logical chains"
+        | "folded constant chains"
+        | "folded constant logical chains" => {
             let pairs = (levels - 1) / 2;
             let x = match kind {
                 "folded chains" => format!("{}a{}", "(a + ".repeat(pairs), ")".repeat(pairs)),
                 "folded logical chains" => {
                     format!("{}t{}", "(".repeat(pairs), " && T)".repeat(pairs))
                 }
-                _ => format!("{}1{}", "(1 + ".repeat(pairs), ")".repeat(pairs)),
+                "folded constant chains" => {
+                    format!("{}1{}", "(1 + ".repeat(pairs), ")".repeat(pairs))
+                }
+                // Constant right operands, which the check for constant
+                // expressions walks.
+                _ => format!("{}T{}", "(T && ".repeat(pairs), ")".repeat(pairs)),
             };
             format!("func main() {{\n    let a = 1\n    let t = true\n    let x = {x}\n}}")
         }
@@ -86,7 +94,7 @@ fn nested(kind: &str, levels: usize) -> String {
     format!("{PRELUDE}{body}{main}\n")
 }
 
-const KINDS: [&str; 15] = [
+const KINDS: [&str; 16] = [
     "parentheses",
     "prefix operators",
     "conversions",
@@ -99,6 +107,7 @@ const KINDS: [&str; 15] = [
     "folded chains",
     "folded logical chains",
     "folded constant chains",
+    "folded constant logical chains",
     "blocks",
     "conditionals",
     "loops",
