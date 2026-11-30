@@ -52,9 +52,25 @@ done only when its criteria are met and CI is green. Dates are not promised.
 
 ### Phase 04 — PIR, code generation and runtime
 
+Phase 04 is carried out in two parts, and is done when both are.
+
+#### Phase 04A — Runtime and compiler driver
+
+* The runtime support library behind a documented C ABI: buffered standard
+  output for `std.io.print`/`println`, number formatting, trap reporting and
+  process termination.
+* A compiler driver that runs the front end and hands only valid programs
+  to later stages; the target and artifact contracts of the back end.
+* **Done when:** the runtime's output, traps and termination are tested in
+  child processes on Windows, Linux and macOS, and `pinguer check` runs
+  through the driver.
+
+#### Phase 04B — PIR, code generation and executables
+
 * PIR lowering with explicit overflow checks and trap edges.
-* Textual LLVM IR generation; `clang` driver; runtime support for output and
-  traps; `std.io.print`/`println`.
+* Textual LLVM IR generation; locating and invoking `clang`
+  ([ADR-0026](docs/adr/0026-locating-and-invoking-clang.md)); linking with
+  the runtime.
 * `pinguer build` and `pinguer run`.
 * **Done when:** compile-and-run tests (stdout, stderr, exit status, every
   trap) pass on Windows, Linux and macOS.
