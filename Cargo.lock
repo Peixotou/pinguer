@@ -23,6 +23,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pinguer_codegen"
+version = "0.1.0-dev"
+dependencies = [
+ "pinguer_ir",
+]
+
+[[package]]
 name = "pinguer_diagnostics"
 version = "0.1.0-dev"
 dependencies = [

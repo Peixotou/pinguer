@@ -10,6 +10,7 @@ members = [
     "compiler/driver",
     "compiler/ir",
     "compiler/lower",
+    "compiler/codegen",
     "runtime",
     "cli",
 ]
