@@ -59,6 +59,11 @@ impl Builder<'_> {
             (B::Add | B::Sub | B::Mul | B::Div | B::Rem | B::BitAnd | B::BitOr | B::BitXor, _) => {
                 self.assign(ir::Value::Binary(operation(op), left, right), ty)
             }
+            // Comparisons of numbers and characters, and equality of every
+            // type but `()`, strings included (TYPE_SYSTEM.md §6.3).
+            (B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge, _) => {
+                self.assign(ir::Value::Binary(operation(op), left, right), ir::Ty::Bool)
+            }
             _ => panic!("the operator `{}` is not lowered yet", op.as_str()),
         }
     }

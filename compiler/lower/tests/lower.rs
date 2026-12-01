@@ -560,3 +560,53 @@ func main() {
     );
     assert!(!program.contains(" lt "), "{program}");
 }
+
+#[test]
+fn comparisons_produce_booleans_and_strings_compare_for_equality() {
+    let text = "import std.io
+
+func same(a: string, b: string) -> bool {
+    return a == b
+}
+
+func main() {
+    io.println(same(\"pinguer\", \"pinguer\"))
+    io.println('a' < 'b')
+    io.println(1.5 >= 2.5)
+    io.println(3 != 4)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 same(_0: string, _1: string) -> bool {
+    _2: bool
+bb0:
+    _2 = eq _0, _1
+    return _2
+}
+
+func f1 main() -> () {
+    _0: bool
+    _1: bool
+    _2: bool
+    _3: bool
+bb0:
+    _0 = call f0("pinguer", "pinguer")
+    print _0
+    print newline
+    _1 = lt 'a', 'b'
+    print _1
+    print newline
+    _2 = ge 1.5_f64, 2.5_f64
+    print _2
+    print newline
+    _3 = ne 3_i64, 4_i64
+    print _3
+    print newline
+    return
+}
+"#,
+    );
+}
