@@ -44,6 +44,7 @@ supersedes an earlier one.
 | [0035](0035-control-flow-analysis.md) | Control-flow analysis | Accepted, amended 2026-11-30 |
 | [0036](0036-runtime-architecture.md) | Runtime architecture | Accepted |
 | [0037](0037-compiler-driver.md) | Compiler driver | Accepted |
+| [0038](0038-pir.md) | PIR | Accepted |
 
 ## Template
 
