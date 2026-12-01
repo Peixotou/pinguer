@@ -74,8 +74,10 @@ Windows Application Control can prevent test executables from running; see
 
 ## 4. Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull
-request:
+`.github/workflows/ci.yml` runs on every push to `main` or to a branch
+under `work/`, and on every pull request. A work branch is verified there
+before `main` is fast-forwarded to it, which also serves when a
+development machine cannot run test executables (BUILDING.md):
 
 * formatting, Clippy (warnings denied) and documentation build on Linux;
 * build and full test suite on Linux x86-64, Windows x86-64 and macOS ARM64.

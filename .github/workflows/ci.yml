@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # Work branches are verified here before `main` is fast-forwarded to them.
+    branches: [main, 'work/**']
   pull_request:
 
 permissions:
