@@ -167,8 +167,8 @@ impl std::fmt::Display for Unreadable {
 ///
 /// # Safety
 ///
-/// When `len` is not 0 and `data` is not null, `data` must point to `len`
-/// bytes that can be read for `'a`.
+/// When `len` is not 0, `data` is not null and `len` is at most 2^63 − 1,
+/// `data` must point to `len` bytes that can be read for `'a`.
 unsafe fn bytes<'a>(data: *const u8, len: u64) -> Result<&'a [u8], Unreadable> {
     if len == 0 {
         return Ok(&[]);
