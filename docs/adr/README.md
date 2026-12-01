@@ -45,6 +45,7 @@ supersedes an earlier one.
 | [0036](0036-runtime-architecture.md) | Runtime architecture | Accepted |
 | [0037](0037-compiler-driver.md) | Compiler driver | Accepted |
 | [0038](0038-pir.md) | PIR | Accepted |
+| [0039](0039-code-generation.md) | Code generation | Accepted |
 
 ## Template
 
