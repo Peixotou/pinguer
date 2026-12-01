@@ -6,6 +6,9 @@
 use std::fmt;
 
 mod text;
+mod validate;
+
+pub use validate::{Invalid, validate};
 
 /// An integer type; signedness is part of the type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
