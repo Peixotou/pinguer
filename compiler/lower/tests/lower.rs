@@ -1,0 +1,319 @@
+//! Lowering of checked programs to PIR, compared with the text of the
+//! expected PIR. Every lowered program is also validated.
+
+use pinguer_diagnostics::Diagnostics;
+use pinguer_source::SourceMap;
+
+/// Checks `text`, which must be free of errors, and lowers it.
+fn lower(text: &str) -> pinguer_ir::Program {
+    let mut map = SourceMap::new();
+    let file = map.add("main.pgr", text).unwrap();
+    let mut diagnostics = Diagnostics::new();
+    let tokens = pinguer_lexer::tokenize(file, text, &mut diagnostics);
+    let tree = pinguer_parser::parse(file, text, tokens, &mut diagnostics);
+    let analysis = pinguer_semantic::analyze(&tree, &mut diagnostics);
+    assert!(!diagnostics.has_errors(), "{:?}", diagnostics.as_slice());
+    let program = pinguer_lower::lower(&tree, &analysis, map.file(file));
+    if let Err(invalid) = pinguer_ir::validate(&program) {
+        panic!("{invalid}\n{program}");
+    }
+    program
+}
+
+fn assert_pir(text: &str, expected: &str) {
+    let program = lower(text);
+    assert_eq!(program.to_string(), expected, "\n{program}");
+}
+
+#[test]
+fn printing_a_string_prints_it_and_a_line_feed() {
+    assert_pir(
+        "import std.io\n\nfunc main() {\n    io.println(\"Hello, Pinguer!\")\n}\n",
+        r#"program "main.pgr", main f0
+
+func f0 main() -> () {
+bb0:
+    print "Hello, Pinguer!"
+    print newline
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn calls_pass_arguments_and_bindings_get_locals() {
+    let text = "import std.io
+
+func choose(flag: bool, a: i32, b: i32) -> i32 {
+    if flag {
+        return a
+    } else if !flag {
+        return b
+    }
+    return 0
+}
+
+func main() {
+    let x = choose(true, 1, 2)
+    var y: i32 = x
+    y = choose(false, y, 3)
+    io.println(y)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 choose(_0: bool, _1: i32, _2: i32) -> i32 {
+    _3: bool
+bb0:
+    branch _0, bb1, bb2
+bb1:
+    return _1
+bb2:
+    _3 = not _0
+    branch _3, bb3, bb4
+bb3:
+    return _2
+bb4:
+    goto bb5
+bb5:
+    return 0_i32
+}
+
+func f1 main() -> () {
+    _0: i32
+    _1: i32
+    _2: i32
+    _3: i32
+bb0:
+    _0 = call f0(true, 1_i32, 2_i32)
+    _1 = _0
+    _2 = _1
+    _3 = call f0(false, _2, 3_i32)
+    _2 = _3
+    print _2
+    print newline
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn loops_test_their_condition_before_each_iteration() {
+    let text = "func count(limit: i64) {
+    var going = true
+    while going {
+        if !going {
+            continue
+        }
+        going = false
+        break
+    }
+}
+
+func main() {
+    count(10)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 count(_0: i64) -> () {
+    _1: bool
+    _2: bool
+bb0:
+    _1 = true
+    goto bb1
+bb1:
+    branch _1, bb2, bb3
+bb2:
+    _2 = not _1
+    branch _2, bb4, bb5
+bb3:
+    return
+bb4:
+    goto bb1
+bb5:
+    goto bb6
+bb6:
+    _1 = false
+    goto bb3
+}
+
+func f1 main() -> () {
+bb0:
+    call f0(10_i64)
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn the_end_of_a_function_that_returns_a_value_is_unreachable() {
+    let text = "func forever() -> i64 {
+    while true {
+        return 1
+    }
+}
+
+func main() {
+    let x = forever()
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 forever() -> i64 {
+bb0:
+    goto bb1
+bb1:
+    goto bb2
+bb2:
+    return 1_i64
+bb3:
+    unreachable
+}
+
+func f1 main() -> () {
+    _0: i64
+    _1: i64
+bb0:
+    _0 = call f0()
+    _1 = _0
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn values_of_type_unit_have_no_locals() {
+    let text = "import std.io
+
+func nothing() {
+}
+
+func take(u: void, x: i64) -> i64 {
+    return x
+}
+
+func main() {
+    let u = nothing()
+    let v: void = u
+    io.println(take(v, 5))
+    io.println(take(nothing(), 6))
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f2
+
+func f0 nothing() -> () {
+bb0:
+    return
+}
+
+func f1 take(_0: i64) -> i64 {
+bb0:
+    return _0
+}
+
+func f2 main() -> () {
+    _0: i64
+    _1: i64
+bb0:
+    call f0()
+    _0 = call f1(5_i64)
+    print _0
+    print newline
+    call f0()
+    _1 = call f1(6_i64)
+    print _1
+    print newline
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn constants_are_replaced_by_their_values() {
+    let text = "import std.io
+
+const GREETING = \"hi\"
+const LIMIT: u8 = 200
+
+func main() {
+    const MARK = 'x'
+    io.print(GREETING)
+    io.print(LIMIT)
+    io.print(MARK)
+    io.println(-5)
+    io.println(-2.5)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f0
+
+func f0 main() -> () {
+bb0:
+    print "hi"
+    print 200_u8
+    print 'x'
+    print -5_i64
+    print newline
+    print -2.5_f64
+    print newline
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn negating_a_signed_integer_checks_for_the_minimum() {
+    let text = "import std.io
+
+func negate(x: i32) -> i32 {
+    return -x
+}
+
+func main() {
+    io.println(negate(1))
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 negate(_0: i32) -> i32 {
+    _1: bool
+    _2: i32
+bb0:
+    _1 = eq _0, -2147483648_i32
+    branch _1, bb1, bb2
+bb1:
+    trap integer overflow at 4:12
+bb2:
+    _2 = neg _0
+    return _2
+}
+
+func f1 main() -> () {
+    _0: i32
+bb0:
+    _0 = call f0(1_i32)
+    print _0
+    print newline
+    return
+}
+"#,
+    );
+}

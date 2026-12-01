@@ -9,6 +9,7 @@ members = [
     "compiler/semantic",
     "compiler/driver",
     "compiler/ir",
+    "compiler/lower",
     "runtime",
     "cli",
 ]
@@ -28,6 +29,7 @@ pinguer_ast = { path = "compiler/ast", version = "0.1.0-dev" }
 pinguer_parser = { path = "compiler/parser", version = "0.1.0-dev" }
 pinguer_semantic = { path = "compiler/semantic", version = "0.1.0-dev" }
 pinguer_driver = { path = "compiler/driver", version = "0.1.0-dev" }
+pinguer_ir = { path = "compiler/ir", version = "0.1.0-dev" }
 pinguer_runtime = { path = "runtime", version = "0.1.0-dev" }
 
 [workspace.lints.rust]
