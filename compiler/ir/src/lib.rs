@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+mod text;
+
 /// An integer type; signedness is part of the type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IntTy {
