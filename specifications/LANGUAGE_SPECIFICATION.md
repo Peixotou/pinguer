@@ -171,7 +171,9 @@ Rules:
   scope.
 * A declaration in an inner block may shadow a binding of an outer block.
   Whether this should produce a warning is **Unresolved**.
-* Cyclic constant definitions are an error.
+* Cyclic constant definitions are an error. Each set of constants that
+  depend on one another is reported once, at the first of them in source
+  order ([ADR-0033](../docs/adr/0033-constant-evaluation.md)).
 * Type names and value names live in separate namespaces.
 
 ## 6. Functions (Normative v0.1)
