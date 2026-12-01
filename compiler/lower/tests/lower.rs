@@ -610,3 +610,120 @@ bb0:
 "#,
     );
 }
+
+#[test]
+fn logical_operators_evaluate_their_right_operand_only_when_needed() {
+    let text = "import std.io
+
+func between(x: i64, low: i64, high: i64) -> bool {
+    return low <= x && x <= high
+}
+
+func either(a: bool, b: bool) -> bool {
+    return a || !b
+}
+
+func main() {
+    io.println(between(5, 1, 10))
+    io.println(either(false, true))
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f2
+
+func f0 between(_0: i64, _1: i64, _2: i64) -> bool {
+    _3: bool
+    _4: bool
+    _5: bool
+bb0:
+    _3 = le _1, _0
+    _4 = _3
+    branch _3, bb1, bb2
+bb1:
+    _5 = le _0, _2
+    _4 = _5
+    goto bb2
+bb2:
+    return _4
+}
+
+func f1 either(_0: bool, _1: bool) -> bool {
+    _2: bool
+    _3: bool
+bb0:
+    _2 = _0
+    branch _0, bb2, bb1
+bb1:
+    _3 = not _1
+    _2 = _3
+    goto bb2
+bb2:
+    return _2
+}
+
+func f2 main() -> () {
+    _0: bool
+    _1: bool
+bb0:
+    _0 = call f0(5_i64, 1_i64, 10_i64)
+    print _0
+    print newline
+    _1 = call f1(false, true)
+    print _1
+    print newline
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn checks_in_a_right_operand_run_only_when_it_is_evaluated() {
+    let text = "func safe(x: i64) -> bool {
+    return x != 0 && 10 / x > 1
+}
+
+func main() {
+    let ok = safe(5)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 safe(_0: i64) -> bool {
+    _1: bool
+    _2: bool
+    _3: bool
+    _4: i64
+    _5: bool
+bb0:
+    _1 = ne _0, 0_i64
+    _2 = _1
+    branch _1, bb1, bb2
+bb1:
+    _3 = eq _0, 0_i64
+    branch _3, bb3, bb4
+bb2:
+    return _2
+bb3:
+    trap division by zero at 2:25
+bb4:
+    _4 = div 10_i64, _0
+    _5 = gt _4, 1_i64
+    _2 = _5
+    goto bb2
+}
+
+func f1 main() -> () {
+    _0: bool
+    _1: bool
+bb0:
+    _0 = call f0(5_i64)
+    _1 = _0
+    return
+}
+"#,
+    );
+}

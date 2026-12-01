@@ -13,13 +13,46 @@ impl Builder<'_> {
         let mut ty = self.cx.type_of(first.id);
         let mut value = self.expr(first);
         for pair in rest {
-            let right = self.expr(&pair.operand);
-            value = self.binary(pair.op, value, right, ty, pair.op_span);
+            value = match pair.op {
+                ast::BinaryOp::And | ast::BinaryOp::Or => {
+                    self.short_circuit(pair.op, value, &pair.operand)
+                }
+                op => {
+                    let right = self.expr(&pair.operand);
+                    self.binary(op, value, right, ty, pair.op_span)
+                }
+            };
             if pair.op.is_comparison() {
                 ty = ir::Ty::Bool;
             }
         }
         value
+    }
+
+    /// `a && b`, which evaluates `b` only if `a` is `true`, or `a || b`,
+    /// which evaluates it only if `a` is `false` (TYPE_SYSTEM.md §6.4): a
+    /// branch, with the result in a local that both paths assign.
+    fn short_circuit(
+        &mut self,
+        op: ast::BinaryOp,
+        left: ir::Operand,
+        right: &ast::Expr,
+    ) -> ir::Operand {
+        let result = self.new_local(ir::Ty::Bool);
+        self.emit(ir::Inst::Assign(result, ir::Value::Use(left.clone())));
+        let evaluate = self.new_block();
+        let end = self.new_block();
+        if op == ast::BinaryOp::And {
+            self.branch(left, evaluate, end);
+        } else {
+            self.branch(left, end, evaluate);
+        }
+        self.switch_to(evaluate);
+        let right = self.expr(right);
+        self.emit(ir::Inst::Assign(result, ir::Value::Use(right)));
+        self.terminate(ir::Terminator::Goto(end));
+        self.switch_to(end);
+        ir::Operand::Local(result)
     }
 
     /// Applies `op`, written at `span`, to two operands of type `ty`.
@@ -64,7 +97,8 @@ impl Builder<'_> {
             (B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge, _) => {
                 self.assign(ir::Value::Binary(operation(op), left, right), ir::Ty::Bool)
             }
-            _ => panic!("the operator `{}` is not lowered yet", op.as_str()),
+            (B::And | B::Or, _) => panic!("`&&` and `||` are branches, not operations"),
+            _ => panic!("`{}` applied to `{ty}` in a checked program", op.as_str()),
         }
     }
 
