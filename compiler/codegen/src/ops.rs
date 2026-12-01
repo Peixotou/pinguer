@@ -133,6 +133,49 @@ impl Emitter<'_> {
             _ => panic!("strings are only compared for equality in valid PIR"),
         }
     }
+
+    /// A conversion of a value that the target type represents, which the
+    /// checks before it ensure (ADR-0038): integers are extended by the
+    /// signedness of their type or truncated, a `char` is extended or
+    /// truncated as the unsigned integer it is, and floating-point values
+    /// are converted by the signedness of the integer type involved. A
+    /// conversion between types of one LLVM type is the value itself.
+    pub(crate) fn convert(&mut self, operand: &ir::Operand, to: ir::Ty) -> String {
+        let from = self.ty(operand);
+        let value = self.operand(operand);
+        let resize = |from_bits: u32, to_bits: u32, signed: bool| match from_bits.cmp(&to_bits) {
+            std::cmp::Ordering::Less if signed => Some("sext"),
+            std::cmp::Ordering::Less => Some("zext"),
+            std::cmp::Ordering::Greater => Some("trunc"),
+            std::cmp::Ordering::Equal => None,
+        };
+        let instruction = match (from, to) {
+            (ir::Ty::Int(from), ir::Ty::Int(to)) => {
+                resize(from.bits(), to.bits(), from.is_signed())
+            }
+            (ir::Ty::Char, ir::Ty::Int(to)) => resize(32, to.bits(), false),
+            (ir::Ty::Int(from), ir::Ty::F32 | ir::Ty::F64) => {
+                Some(if from.is_signed() { "sitofp" } else { "uitofp" })
+            }
+            (ir::Ty::F32 | ir::Ty::F64, ir::Ty::Int(to)) => {
+                Some(if to.is_signed() { "fptosi" } else { "fptoui" })
+            }
+            (ir::Ty::F32, ir::Ty::F64) => Some("fpext"),
+            (ir::Ty::F64, ir::Ty::F32) => Some("fptrunc"),
+            (from, to) if from == to => None,
+            (from, to) => panic!("a conversion of `{from}` to `{to}` in valid PIR"),
+        };
+        let Some(instruction) = instruction else {
+            return value;
+        };
+        let temp = self.temp();
+        self.line(format_args!(
+            "{temp} = {instruction} {} {value} to {}",
+            llvm_ty(from),
+            llvm_ty(to)
+        ));
+        temp
+    }
 }
 
 /// The LLVM instruction of a binary operation on values of type `ty`.

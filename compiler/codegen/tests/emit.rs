@@ -371,3 +371,64 @@ fn characters_compare_unsigned_and_strings_through_the_helper() {
         "{text}"
     );
 }
+
+#[test]
+fn conversions_extend_by_the_signedness_of_their_source() {
+    let i8t = Ty::Int(IntTy::I8);
+    let u8t = Ty::Int(IntTy::U8);
+    let u64t = Ty::Int(IntTy::U64);
+    let f = |value: f64| Operand::Const(Const::F64(value.to_bits()));
+    let text = operations(vec![
+        (u64t, Value::Convert(int(-1, IntTy::I8), u64t)),
+        (I64, Value::Convert(int(200, IntTy::U8), I64)),
+        (i8t, Value::Convert(int(100, IntTy::I64), i8t)),
+        (u8t, Value::Convert(int(100, IntTy::I8), u8t)),
+        (I64, Value::Convert(Operand::Const(Const::Char('é')), I64)),
+        (u8t, Value::Convert(Operand::Const(Const::Char('a')), u8t)),
+        (Ty::F64, Value::Convert(int(-3, IntTy::I32), Ty::F64)),
+        (Ty::F32, Value::Convert(int(3, IntTy::U16), Ty::F32)),
+        (
+            Ty::Int(IntTy::I32),
+            Value::Convert(f(-2.0), Ty::Int(IntTy::I32)),
+        ),
+        (u8t, Value::Convert(f(2.0), u8t)),
+        (Ty::F32, Value::Convert(f(0.5), Ty::F32)),
+        (
+            Ty::F64,
+            Value::Convert(Operand::Const(Const::F32(0.5f32.to_bits())), Ty::F64),
+        ),
+        (
+            Ty::Bool,
+            Value::Convert(Operand::Const(Const::Bool(true)), Ty::Bool),
+        ),
+    ]);
+    let expected = "\
+bb0:
+  %t0 = sext i8 -1 to i64
+  store i64 %t0, ptr %l0
+  %t1 = zext i8 -56 to i64
+  store i64 %t1, ptr %l1
+  %t2 = trunc i64 100 to i8
+  store i8 %t2, ptr %l2
+  store i8 100, ptr %l3
+  %t3 = zext i32 233 to i64
+  store i64 %t3, ptr %l4
+  %t4 = trunc i32 97 to i8
+  store i8 %t4, ptr %l5
+  %t5 = sitofp i32 -3 to double
+  store double %t5, ptr %l6
+  %t6 = uitofp i16 3 to float
+  store float %t6, ptr %l7
+  %t7 = fptosi double 0xC000000000000000 to i32
+  store i32 %t7, ptr %l8
+  %t8 = fptoui double 0x4000000000000000 to i8
+  store i8 %t8, ptr %l9
+  %t9 = fptrunc double 0x3FE0000000000000 to float
+  store float %t9, ptr %l10
+  %t10 = fpext float 0x3FE0000000000000 to double
+  store double %t10, ptr %l11
+  store i1 true, ptr %l12
+  ret void
+";
+    assert!(text.contains(expected), "{text}");
+}

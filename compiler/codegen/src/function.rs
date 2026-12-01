@@ -286,7 +286,7 @@ impl Emitter<'_> {
             ir::Value::Unary(op, operand) => self.unary(*op, operand),
             ir::Value::Binary(op, lhs, rhs) => self.binary(*op, lhs, rhs),
             ir::Value::Overflows(op, lhs, rhs) => self.overflows(*op, lhs, rhs),
-            ir::Value::Convert(..) => panic!("conversions are not generated yet"),
+            ir::Value::Convert(operand, to) => self.convert(operand, *to),
         }
     }
 }
