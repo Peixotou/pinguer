@@ -1507,7 +1507,7 @@ mod signatures {
     #[test]
     fn names_of_pending_and_planned_types_get_a_note() {
         let mut map = SourceMap::new();
-        let text = "func f(b: float, c: i128) {\n}\nfunc main() {\n}";
+        let text = "func f(b: byte, c: i128) {\n}\nfunc main() {\n}";
         let file = map.add("t.pgr", text).unwrap();
         let mut diagnostics = Diagnostics::new();
         let tokens = pinguer_lexer::tokenize(file, text, &mut diagnostics);
@@ -1517,7 +1517,7 @@ mod signatures {
         assert_eq!(
             notes,
             [
-                "the floating-point types are `f32` and `f64`",
+                "this type is planned for a later version",
                 "this type is planned for a later version"
             ]
         );
@@ -2897,6 +2897,21 @@ mod type_names {
         let checked =
             check("import std.io\nfunc f() -> void {\n}\nfunc main() {\n    io.println(f())\n}");
         assert_eq!(checked.codes, ["P4010"]);
+    }
+
+    #[test]
+    fn float_is_an_alias_of_f64() {
+        let checked = check(
+            "func f(a: float) -> f64 {\n    return a\n}\nfunc g(a: f64) -> float {\n    return f(a) * 2.0\n}\nconst X: float = 1.5\nconst Y = 3 as float",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        for name in ["f", "g", "X", "Y"] {
+            assert_eq!(checked.type_of_symbol(name), Type::F64, "{name}");
+        }
+        // Messages name the type `f64`, and literals keep their kinds.
+        let checked = check("func main() {\n    let x: float = 1\n    let y: float = true\n}");
+        assert_eq!(checked.codes, ["P4003", "P4001"]);
+        assert_eq!(checked.messages[1], "expected `f64`, found `bool`");
     }
 
     #[test]

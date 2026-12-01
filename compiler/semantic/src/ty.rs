@@ -57,7 +57,8 @@ impl Type {
             "u32" => Type::U32,
             "u64" => Type::U64,
             "f32" => Type::F32,
-            "f64" => Type::F64,
+            // `float` is an alias (C5, TYPE_SYSTEM.md §2).
+            "f64" | "float" => Type::F64,
             "char" => Type::Char,
             "string" => Type::String,
             // A second name of `()` (C4, TYPE_SYSTEM.md §2).
@@ -164,10 +165,10 @@ mod tests {
 
     #[test]
     fn planned_and_rejected_names_are_not_types() {
-        // C5 is pending; `i128`, `u128` and `byte` are planned for v0.2;
-        // `isize` and `usize` are a proposal.
+        // `i128`, `u128` and `byte` are planned for v0.2; `isize` and
+        // `usize` are a proposal.
         for name in [
-            "float", "i128", "u128", "byte", "isize", "usize", "Int", "str", "Void",
+            "i128", "u128", "byte", "isize", "usize", "Int", "str", "Void", "Float", "f16",
         ] {
             assert_eq!(Type::from_name(name), None, "{name}");
         }
