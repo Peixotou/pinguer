@@ -384,3 +384,93 @@ bb0:
 "#,
     );
 }
+
+#[test]
+fn integer_division_checks_its_operands_unless_constants_rule_traps_out() {
+    let text = "import std.io
+
+func ratio(a: i32, b: i32) -> i32 {
+    return a / b
+}
+
+func parity(a: u8) -> u8 {
+    return a % 2
+}
+
+func main() {
+    io.println(ratio(7, 2))
+    io.println(parity(7))
+    io.println(7.0 % 2.0)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f2
+
+func f0 ratio(_0: i32, _1: i32) -> i32 {
+    _2: bool
+    _3: bool
+    _4: bool
+    _5: bool
+    _6: i32
+bb0:
+    _2 = eq _1, 0_i32
+    branch _2, bb1, bb2
+bb1:
+    trap division by zero at 4:14
+bb2:
+    _3 = eq _0, -2147483648_i32
+    _4 = eq _1, -1_i32
+    _5 = and _3, _4
+    branch _5, bb3, bb4
+bb3:
+    trap integer overflow at 4:14
+bb4:
+    _6 = div _0, _1
+    return _6
+}
+
+func f1 parity(_0: u8) -> u8 {
+    _1: u8
+bb0:
+    _1 = rem _0, 2_u8
+    return _1
+}
+
+func f2 main() -> () {
+    _0: i32
+    _1: u8
+    _2: f64
+bb0:
+    _0 = call f0(7_i32, 2_i32)
+    print _0
+    print newline
+    _1 = call f1(7_u8)
+    print _1
+    print newline
+    _2 = rem 7.0_f64, 2.0_f64
+    print _2
+    print newline
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn a_remainder_by_a_variable_checks_for_zero_with_its_own_trap() {
+    let text = "func wrap(a: u64, b: u64) -> u64 {
+    return a % b
+}
+
+func main() {
+    let x = wrap(7, 3)
+}
+";
+    let program = lower(text).to_string();
+    assert!(
+        program.contains("    trap remainder by zero at 2:14\n"),
+        "{program}"
+    );
+    assert!(!program.contains("integer overflow"), "{program}");
+}

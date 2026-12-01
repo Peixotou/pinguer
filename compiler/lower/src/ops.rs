@@ -47,12 +47,68 @@ impl Builder<'_> {
                 self.trap_if(overflows, ir::Trap::IntegerOverflow, span);
                 self.assign(ir::Value::Binary(operation(op), left, right), ty)
             }
+            (B::Div | B::Rem, ir::Ty::Int(int)) => {
+                self.check_division(op, &left, &right, int, span);
+                self.assign(ir::Value::Binary(operation(op), left, right), ty)
+            }
             // Floating-point arithmetic never traps.
-            (B::Add | B::Sub | B::Mul, _) => {
+            (B::Add | B::Sub | B::Mul | B::Div | B::Rem, _) => {
                 self.assign(ir::Value::Binary(operation(op), left, right), ty)
             }
             _ => panic!("the operator `{}` is not lowered yet", op.as_str()),
         }
+    }
+
+    /// The checks of an integer division or remainder: by zero, and of the
+    /// signed minimum by -1, whose quotient overflows (TYPE_SYSTEM.md
+    /// §6.1). A constant operand that rules a check out spares it.
+    fn check_division(
+        &mut self,
+        op: ast::BinaryOp,
+        left: &ir::Operand,
+        right: &ir::Operand,
+        int: ir::IntTy,
+        span: Span,
+    ) {
+        let int_const = |value| ir::Operand::Const(ir::Const::Int(value, int));
+        if integer(right).is_none_or(|divisor| divisor == 0) {
+            let zero = self.assign(
+                ir::Value::Binary(ir::BinaryOp::Eq, right.clone(), int_const(0)),
+                ir::Ty::Bool,
+            );
+            let trap = if op == ast::BinaryOp::Div {
+                ir::Trap::DivisionByZero
+            } else {
+                ir::Trap::RemainderByZero
+            };
+            self.trap_if(zero, trap, span);
+        }
+        if int.is_signed()
+            && integer(right).is_none_or(|divisor| divisor == -1)
+            && integer(left).is_none_or(|dividend| dividend == int.min())
+        {
+            let min = self.assign(
+                ir::Value::Binary(ir::BinaryOp::Eq, left.clone(), int_const(int.min())),
+                ir::Ty::Bool,
+            );
+            let minus_one = self.assign(
+                ir::Value::Binary(ir::BinaryOp::Eq, right.clone(), int_const(-1)),
+                ir::Ty::Bool,
+            );
+            let overflows = self.assign(
+                ir::Value::Binary(ir::BinaryOp::BitAnd, min, minus_one),
+                ir::Ty::Bool,
+            );
+            self.trap_if(overflows, ir::Trap::IntegerOverflow, span);
+        }
+    }
+}
+
+/// The value of an integer constant.
+fn integer(operand: &ir::Operand) -> Option<i128> {
+    match operand {
+        ir::Operand::Const(ir::Const::Int(value, _)) => Some(*value),
+        _ => None,
     }
 }
 
