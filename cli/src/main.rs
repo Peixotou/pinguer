@@ -7,7 +7,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use pinguer_diagnostics::{Diagnostic, Diagnostics, codes, human, json};
@@ -34,12 +34,13 @@ mod status {
     pub(crate) const USAGE_ERROR: u8 = 2;
     /// The command exists in the roadmap but is not implemented yet.
     pub(crate) const UNAVAILABLE: u8 = 3;
+    /// The program has no errors, but could not be built: `clang`, the
+    /// runtime library or a file of the build failed.
+    pub(crate) const BUILD_FAILED: u8 = 4;
 }
 
 /// Commands that are part of the planned CLI but not implemented yet.
-const PLANNED_COMMANDS: &[&str] = &[
-    "new", "init", "run", "build", "test", "fmt", "lint", "doc", "add", "remove",
-];
+const PLANNED_COMMANDS: &[&str] = &["new", "init", "test", "fmt", "lint", "doc", "add", "remove"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DiagnosticFormat {
@@ -62,6 +63,9 @@ struct Output {
     /// The format of every diagnostic this invocation prints, including
     /// command-line errors. See [`requested_format`].
     format: DiagnosticFormat,
+    /// The exit status of the program that `run` ran, which `pinguer`
+    /// exits with, even when it does not fit in a byte.
+    program_status: Option<i32>,
 }
 
 impl Output {
@@ -161,9 +165,13 @@ fn main() -> ExitCode {
         stderr: io::stderr().lock(),
         stdout_closed: false,
         format: requested_format(&args),
+        program_status: None,
     };
     let code = run(&args, &mut output);
     let _ = output.stdout.flush();
+    if let Some(status) = output.program_status {
+        std::process::exit(status);
+    }
     ExitCode::from(code)
 }
 
@@ -196,12 +204,13 @@ fn run(args: &[OsString], output: &mut Output) -> u8 {
             status::SUCCESS
         }
         "check" => check(rest, output),
+        "build" => build(rest, output),
+        "run" => run_program(rest, output),
         "debug" => debug(rest, output),
         planned if PLANNED_COMMANDS.contains(&planned) => {
             let diagnostic = Diagnostic::error(format!(
                 "`pinguer {planned}` is not available in Pinguer {VERSION}"
             ))
-            .with_note("this version checks programs for errors but does not generate code")
             .with_note("see ROADMAP.md for when this command is planned");
             output.diagnostic(&SourceMap::new(), &diagnostic);
             status::UNAVAILABLE
@@ -221,6 +230,8 @@ Commands:
   help                  Print this help message
   version               Print version information
   check <file>          Report the errors in a source file
+  build <file>          Compile a program into a native executable
+  run <file>            Build a program and run it
   debug tokens <file>   Print the token stream of a source file
   debug ast <file>      Print the syntax tree of a source file
   debug pir <file>      Print the PIR of a program free of errors
@@ -233,11 +244,17 @@ Options:
   -h, --help            Print this help message
   -V, --version         Print version information
 
-Options for `check` and the `debug` commands:
+Options for `check`, `build`, `run` and the `debug` commands:
   --diagnostic-format <human|json>
                         How to print diagnostics (default: human). Errors in
                         any command line that contains it are printed in the
                         same format.
+
+Options for `build` and `run`:
+  -o <path>             Where `build` writes the executable (default: the
+                        name of the source file in the current directory)
+  --clang <path>        The clang to compile with (default: PINGUER_CLANG,
+                        then clang through PATH, then where LLVM installs it)
 
 The `debug` commands exist for compiler development; their output format is
 not stable.
@@ -261,20 +278,86 @@ fn debug(args: &[OsString], output: &mut Output) -> u8 {
 
 /// Parses the arguments of `command`, which takes one source file and
 /// `--diagnostic-format`, and returns the file, or the status of the usage
-/// error it reported. Options are compared as text; an argument that
-/// is not valid Unicode can only be the file name, which is passed to the
-/// operating system unchanged. `--diagnostic-format` is only validated
-/// here; [`requested_format`] has already applied it.
+/// error it reported.
 fn source_path<'a>(
     command: &str,
     args: &'a [OsString],
     output: &mut Output,
 ) -> Result<&'a OsStr, u8> {
+    parse_args(command, args, &[], output).map(|parsed| parsed.path)
+}
+
+/// The arguments of a command that takes one source file.
+struct Parsed<'a> {
+    /// The source file.
+    path: &'a OsStr,
+    /// The value of each option of the command that was given.
+    values: Vec<(&'static str, &'a OsStr)>,
+}
+
+impl<'a> Parsed<'a> {
+    /// The value of `option`, if it was given.
+    fn value(&self, option: &str) -> Option<&'a OsStr> {
+        self.values
+            .iter()
+            .find(|(name, _)| *name == option)
+            .map(|(_, value)| *value)
+    }
+}
+
+/// Parses the arguments of `command`, which takes one source file,
+/// `--diagnostic-format` and the options in `options`, each at most once
+/// and with a value: `-o <value>`, or `--name <value>` and
+/// `--name=<value>`. Returns them, or the status of the usage error it
+/// reported. Options are compared as text; an argument that is not valid
+/// Unicode can only be a file name or a value, which are passed to the
+/// operating system unchanged. `--diagnostic-format` is only validated
+/// here; [`requested_format`] has already applied it.
+fn parse_args<'a>(
+    command: &str,
+    args: &'a [OsString],
+    options: &[&'static str],
+    output: &mut Output,
+) -> Result<Parsed<'a>, u8> {
     let mut path: Option<&OsStr> = None;
+    let mut values: Vec<(&'static str, &'a OsStr)> = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_os_str();
         let text = arg.to_str();
+        let option = text.and_then(|text| {
+            options.iter().copied().find_map(|option| {
+                if text == option {
+                    Some((option, None))
+                } else if option.starts_with("--") {
+                    text.strip_prefix(option)
+                        .and_then(|rest| rest.strip_prefix('='))
+                        .map(|value| (option, Some(OsStr::new(value))))
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some((option, inline)) = option {
+            let value = match inline {
+                Some(value) => value,
+                None => {
+                    index += 1;
+                    match args.get(index) {
+                        Some(value) => value.as_os_str(),
+                        None => {
+                            return Err(output.usage_error(&format!("`{option}` requires a value")));
+                        }
+                    }
+                }
+            };
+            if values.iter().any(|(name, _)| *name == option) {
+                return Err(output.usage_error(&format!("`{option}` given more than once")));
+            }
+            values.push((option, value));
+            index += 1;
+            continue;
+        }
         let value = if let Some(value) = text.and_then(|t| t.strip_prefix("--diagnostic-format=")) {
             Some(OsStr::new(value))
         } else if text == Some("--diagnostic-format") {
@@ -304,7 +387,9 @@ fn source_path<'a>(
         }
         index += 1;
     }
-    path.ok_or_else(|| output.usage_error(&format!("missing source file for `{command}`")))
+    let path =
+        path.ok_or_else(|| output.usage_error(&format!("missing source file for `{command}`")))?;
+    Ok(Parsed { path, values })
 }
 
 /// Loads the source file at `path` into `map`. If it cannot be loaded, the
@@ -343,6 +428,176 @@ fn check(args: &[OsString], output: &mut Output) -> u8 {
     let _frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
     output.diagnostics(&map, &diagnostics);
     finish(&diagnostics)
+}
+
+/// `build <file> [-o <path>] [--clang <path>]`: compiles a program free of
+/// errors into a native executable for the platform the compiler runs on,
+/// at `-o` or else in the current directory under the name of the source
+/// file (ADR-0037).
+fn build(args: &[OsString], output: &mut Output) -> u8 {
+    let parsed = match parse_args("build", args, &["-o", "--clang"], output) {
+        Ok(parsed) => parsed,
+        Err(status) => return status,
+    };
+    let mut map = SourceMap::new();
+    let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
+    let Some(file) = load_source(&mut map, parsed.path, &mut diagnostics, output) else {
+        return status::COMPILE_ERROR;
+    };
+    let frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
+    let Some(program) = frontend.program() else {
+        output.diagnostics(&map, &diagnostics);
+        return finish(&diagnostics);
+    };
+    let source = Path::new(parsed.path);
+    let executable = match parsed.value("-o") {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => pinguer_driver::Target::host()
+            .ok_or_else(unsupported_host)
+            .and_then(|target| {
+                pinguer_driver::executable_name(source, &target)
+                    .map(PathBuf::from)
+                    .ok_or_else(|| invalid_output(source, pinguer_driver::OutputError::NoFileName))
+            }),
+    };
+    let result = executable.and_then(|executable| {
+        pinguer_driver::check_output(&executable, source)
+            .map_err(|error| invalid_output(&executable, error))?;
+        compile(program, &map, parsed.value("--clang"), &executable)
+    });
+    finish_build(result, &map, &mut diagnostics, output)
+}
+
+/// `run <file> [--clang <path>]`: builds a program free of errors into a
+/// new temporary directory and runs it, with the standard streams of
+/// `pinguer`, which then exits with its status.
+fn run_program(args: &[OsString], output: &mut Output) -> u8 {
+    let parsed = match parse_args("run", args, &["--clang"], output) {
+        Ok(parsed) => parsed,
+        Err(status) => return status,
+    };
+    let mut map = SourceMap::new();
+    let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
+    let Some(file) = load_source(&mut map, parsed.path, &mut diagnostics, output) else {
+        return status::COMPILE_ERROR;
+    };
+    let frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
+    let Some(program) = frontend.program() else {
+        output.diagnostics(&map, &diagnostics);
+        return finish(&diagnostics);
+    };
+    let built = pinguer_driver::TempDir::new().and_then(|dir| {
+        let target = pinguer_driver::Target::host().ok_or_else(unsupported_host)?;
+        let name = pinguer_driver::executable_name(Path::new(parsed.path), &target)
+            .unwrap_or_else(|| OsString::from("program"));
+        let executable = dir.path().join(name);
+        compile(program, &map, parsed.value("--clang"), &executable)?;
+        Ok((dir, executable))
+    });
+    let (dir, executable) = match built {
+        Ok(built) => built,
+        Err(diagnostic) => return finish_build(Err(diagnostic), &map, &mut diagnostics, output),
+    };
+    // Warnings come before the program's own output.
+    output.diagnostics(&map, &diagnostics);
+    let _ = output.stdout.flush();
+    let status = std::process::Command::new(&executable).status();
+    drop(dir);
+    match status {
+        Ok(status) => {
+            output.program_status = Some(exit_status(status));
+            status::SUCCESS
+        }
+        Err(error) => {
+            output.diagnostic(&map, &program_not_started(&executable, &error));
+            status::BUILD_FAILED
+        }
+    }
+}
+
+/// The status that `pinguer run` exits with for a program that exited with
+/// `status`: its own, or 128 plus the number of the signal that ended it,
+/// as shells report.
+fn exit_status(status: std::process::ExitStatus) -> i32 {
+    if let Some(code) = status.code() {
+        return code;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return 128 + signal;
+        }
+    }
+    status::BUILD_FAILED.into()
+}
+
+/// Builds `program` into `executable` for the platform the compiler runs
+/// on, with the `clang` of `--clang` or of the search, and the runtime
+/// library of `PINGUER_RUNTIME` or next to the compiler.
+fn compile(
+    program: pinguer_driver::Program<'_>,
+    map: &SourceMap,
+    clang: Option<&OsStr>,
+    executable: &Path,
+) -> Result<(), Diagnostic> {
+    let target = pinguer_driver::Target::host().ok_or_else(unsupported_host)?;
+    let clang = pinguer_driver::find_clang(clang.map(OsStr::to_owned), target.os)?;
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_owned));
+    let runtime = pinguer_driver::find_runtime(
+        target,
+        std::env::var_os("PINGUER_RUNTIME").filter(|value| !value.is_empty()),
+        exe_dir.as_deref(),
+    )?;
+    pinguer_driver::build(program, map, target, &clang, &runtime, executable)
+}
+
+/// Reports the diagnostics of a build, and the one that ended it, and
+/// returns the status of the command.
+fn finish_build(
+    result: Result<(), Diagnostic>,
+    map: &SourceMap,
+    diagnostics: &mut Diagnostics,
+    output: &mut Output,
+) -> u8 {
+    let failed = result.is_err();
+    if let Err(diagnostic) = result {
+        diagnostics.push(diagnostic);
+    }
+    output.diagnostics(map, diagnostics);
+    if failed {
+        status::BUILD_FAILED
+    } else {
+        status::SUCCESS
+    }
+}
+
+/// An output path that the executable cannot be written to.
+fn invalid_output(path: &Path, error: pinguer_driver::OutputError) -> Diagnostic {
+    Diagnostic::error(format!(
+        "cannot write the executable to `{}`: {error}",
+        path.display()
+    ))
+    .with_code(codes::INVALID_OUTPUT)
+}
+
+/// A built program that could not be started.
+fn program_not_started(path: &Path, error: &io::Error) -> Diagnostic {
+    let diagnostic = Diagnostic::error(format!(
+        "the program `{}` could not be started",
+        path.display()
+    ))
+    .with_code(codes::PROGRAM_NOT_STARTED)
+    .with_note(format!("the operating system reported: {error}"));
+    if cfg!(windows) && error.raw_os_error() == Some(4551) {
+        diagnostic.with_note(
+            "application control, such as Windows Smart App Control, blocked the program",
+        )
+    } else {
+        diagnostic
+    }
 }
 
 /// `debug tokens <file>`: prints the token stream of a source file.

@@ -248,6 +248,11 @@ define_codes! {
     RUNTIME_NOT_FOUND = 6006, "runtime library not found";
     /// A file or directory of the build could not be created or written.
     BUILD_FILE_ERROR = 6007, "a file of the build could not be written";
+    /// The executable cannot be written where the command line says, such
+    /// as over the source file or a directory.
+    INVALID_OUTPUT = 6008, "invalid output path";
+    /// `pinguer run` built the program but could not start it.
+    PROGRAM_NOT_STARTED = 6009, "the built program could not be started";
 }
 
 #[cfg(test)]

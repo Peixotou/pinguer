@@ -75,15 +75,15 @@ fn help_lists_available_and_planned_commands() {
         assert!(text.contains("debug pir <file>"), "{text}");
         assert!(text.contains("debug llvm <file>"), "{text}");
         assert!(text.contains("check <file>"), "{text}");
-        assert!(text.contains("new, init, run, build, test, fmt, lint, doc, add, remove"));
+        assert!(text.contains("build <file>"), "{text}");
+        assert!(text.contains("run <file>"), "{text}");
+        assert!(text.contains("new, init, test, fmt, lint, doc, add, remove"));
     }
 }
 
 #[test]
 fn planned_commands_report_that_they_are_unavailable() {
-    for command in [
-        "new", "init", "run", "build", "test", "fmt", "lint", "doc", "add", "remove",
-    ] {
+    for command in ["new", "init", "test", "fmt", "lint", "doc", "add", "remove"] {
         let output = pinguer(&[command, "hello.pgr"]);
         assert_eq!(output.status.code(), Some(3), "{command}");
         assert!(output.stdout.is_empty(), "{command}");
@@ -218,9 +218,9 @@ fn command_line_errors_honor_the_json_format() {
             "invalid diagnostic format `xml`; expected `human` or `json`",
         ),
         (
-            &["build", "hello.pgr", "--diagnostic-format", "json"],
+            &["test", "hello.pgr", "--diagnostic-format", "json"],
             3,
-            "`pinguer build` is not available in Pinguer 0.1.0-dev",
+            "`pinguer test` is not available in Pinguer 0.1.0-dev",
         ),
     ] {
         let output = pinguer(args);
