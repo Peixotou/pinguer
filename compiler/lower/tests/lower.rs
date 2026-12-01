@@ -317,3 +317,70 @@ bb0:
 "#,
     );
 }
+
+#[test]
+fn integer_arithmetic_checks_for_overflow_and_float_arithmetic_does_not() {
+    let text = "import std.io
+
+func area(w: i64, h: i64) -> i64 {
+    return w * h + 1
+}
+
+func half(x: f64) -> f64 {
+    return x * 0.5 - 1.0
+}
+
+func main() {
+    io.println(area(2, 3))
+    io.println(half(3.0))
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f2
+
+func f0 area(_0: i64, _1: i64) -> i64 {
+    _2: bool
+    _3: i64
+    _4: bool
+    _5: i64
+bb0:
+    _2 = overflows mul _0, _1
+    branch _2, bb1, bb2
+bb1:
+    trap integer overflow at 4:14
+bb2:
+    _3 = mul _0, _1
+    _4 = overflows add _3, 1_i64
+    branch _4, bb3, bb4
+bb3:
+    trap integer overflow at 4:18
+bb4:
+    _5 = add _3, 1_i64
+    return _5
+}
+
+func f1 half(_0: f64) -> f64 {
+    _1: f64
+    _2: f64
+bb0:
+    _1 = mul _0, 0.5_f64
+    _2 = sub _1, 1.0_f64
+    return _2
+}
+
+func f2 main() -> () {
+    _0: i64
+    _1: f64
+bb0:
+    _0 = call f0(2_i64, 3_i64)
+    print _0
+    print newline
+    _1 = call f1(3.0_f64)
+    print _1
+    print newline
+    return
+}
+"#,
+    );
+}

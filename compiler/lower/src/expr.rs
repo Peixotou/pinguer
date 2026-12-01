@@ -20,9 +20,8 @@ impl Builder<'_> {
             ast::ExprKind::Paren(inner) => self.expr(inner),
             ast::ExprKind::Call { callee, args } => self.call(callee, args),
             ast::ExprKind::Unary { op, operand } => self.unary(expr, *op, operand),
-            ast::ExprKind::Binary { .. } | ast::ExprKind::Cast { .. } => {
-                panic!("operators are not lowered yet")
-            }
+            ast::ExprKind::Binary { first, rest } => self.chain(first, rest),
+            ast::ExprKind::Cast { .. } => panic!("conversions are not lowered yet"),
             ast::ExprKind::Member { .. } => panic!("a module member used as a value"),
             ast::ExprKind::Error => panic!("an error node in a checked program"),
         }

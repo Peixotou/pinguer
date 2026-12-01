@@ -7,6 +7,7 @@
 
 mod expr;
 mod function;
+mod ops;
 mod stmt;
 
 use std::collections::HashMap;
