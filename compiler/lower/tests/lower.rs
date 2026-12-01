@@ -900,3 +900,55 @@ func main() {
         "{program}"
     );
 }
+
+#[test]
+fn compound_assignment_applies_its_operator_with_its_checks() {
+    let text = "func count(n: u8) -> u8 {
+    var total: u8 = 0
+    total += n
+    total <<= 1
+    total /= 3
+    return total
+}
+
+func main() {
+    let x = count(5)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 count(_0: u8) -> u8 {
+    _1: u8
+    _2: bool
+    _3: u8
+    _4: u8
+    _5: u8
+bb0:
+    _1 = 0_u8
+    _2 = overflows add _1, _0
+    branch _2, bb1, bb2
+bb1:
+    trap integer overflow at 3:11
+bb2:
+    _3 = add _1, _0
+    _1 = _3
+    _4 = shl _1, 1_u8
+    _1 = _4
+    _5 = div _1, 3_u8
+    _1 = _5
+    return _1
+}
+
+func f1 main() -> () {
+    _0: u8
+    _1: u8
+bb0:
+    _0 = call f0(5_u8)
+    _1 = _0
+    return
+}
+"#,
+    );
+}

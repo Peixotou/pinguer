@@ -27,7 +27,9 @@ impl Builder<'_> {
                     self.emit(ir::Inst::Assign(local, ir::Value::Use(value)));
                 }
             }
-            ast::StmtKind::Assign { .. } => panic!("compound assignment is not lowered yet"),
+            ast::StmtKind::Assign {
+                op, op_span, value, ..
+            } => self.compound_assignment(stmt.id, *op, *op_span, value),
             ast::StmtKind::If(if_stmt) => self.if_stmt(if_stmt),
             ast::StmtKind::While { cond, body } => self.while_stmt(cond, body),
             ast::StmtKind::Expr(expr) => {
@@ -70,6 +72,38 @@ impl Builder<'_> {
         };
         self.bindings
             .insert(symbol(self.cx.analysis, node), lowered);
+    }
+
+    /// `x op= e`, the assignment `node`: `x = x op e`, with the checks of
+    /// `op` located at `op=` (TYPE_SYSTEM.md §6.5). `e` cannot change `x`,
+    /// so `x` is read once, after `e` is evaluated.
+    fn compound_assignment(
+        &mut self,
+        node: ast::NodeId,
+        op: ast::AssignOp,
+        op_span: pinguer_source::Span,
+        value: &ast::Expr,
+    ) {
+        let Binding::Local(local) = self.target(node) else {
+            panic!("no operator applies to `()`")
+        };
+        let ty = crate::ty(self.cx.analysis.symbol(symbol(self.cx.analysis, node)).ty);
+        let op = match op {
+            ast::AssignOp::Add => ast::BinaryOp::Add,
+            ast::AssignOp::Sub => ast::BinaryOp::Sub,
+            ast::AssignOp::Mul => ast::BinaryOp::Mul,
+            ast::AssignOp::Div => ast::BinaryOp::Div,
+            ast::AssignOp::Rem => ast::BinaryOp::Rem,
+            ast::AssignOp::BitAnd => ast::BinaryOp::BitAnd,
+            ast::AssignOp::BitOr => ast::BinaryOp::BitOr,
+            ast::AssignOp::BitXor => ast::BinaryOp::BitXor,
+            ast::AssignOp::Shl => ast::BinaryOp::Shl,
+            ast::AssignOp::Shr => ast::BinaryOp::Shr,
+            ast::AssignOp::Assign => panic!("`=` is not a compound assignment"),
+        };
+        let right = self.expr(value);
+        let result = self.binary(op, ir::Operand::Local(local), right, ty, op_span);
+        self.emit(ir::Inst::Assign(local, ir::Value::Use(result)));
     }
 
     /// The variable that the assignment `node` assigns.
