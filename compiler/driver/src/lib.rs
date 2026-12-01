@@ -4,7 +4,12 @@
 mod artifact;
 mod frontend;
 mod target;
+mod toolchain;
 
 pub use artifact::{OutputError, check_output, executable_name};
 pub use frontend::{Frontend, Program, frontend};
 pub use target::{Arch, ByteOrder, ExecutableFormat, Os, Target};
+pub use toolchain::{
+    Candidate, Clang, MIN_APPLE_VERSION, MIN_VERSION, Origin, Search, Version, find_clang,
+    find_clang_with,
+};

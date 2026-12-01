@@ -131,7 +131,7 @@ surrogate pair (`\udb40\udc41` for U+E0041), as RFC 8259 requires.
 | P3001–P3999 | Name resolution and modules | P3001–P3009 |
 | P4001–P4999 | Types, control flow, constant evaluation | P4001–P4023 |
 | P5001–P5999 | Memory and ownership | — |
-| P6001–P6999 | Code generation, linking | P6001 |
+| P6001–P6999 | Code generation, linking | P6001–P6004 |
 | P9001–P9999 | Internal compiler errors | — |
 
 The authoritative list, with summaries, is `pinguer_diagnostics::codes::REGISTRY`.

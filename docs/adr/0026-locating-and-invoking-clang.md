@@ -1,9 +1,9 @@
 # 0026. Locating and invoking clang
 
-- Status: Proposed. Requirements for the code generation phase (Phase 04);
-  refines [ADR-0003](0003-llvm-via-textual-ir-and-clang.md). No driver code
-  exists yet.
-- Date: 2026-11-25
+- Status: Accepted, amended (see "Amendments on acceptance"); refines
+  [ADR-0003](0003-llvm-via-textual-ir-and-clang.md). Implemented by
+  `pinguer_driver::find_clang`.
+- Date: 2026-11-25; accepted 2026-12-01
 
 ## Context
 
@@ -83,6 +83,22 @@ version numbers differ from upstream LLVM.
 11. End-to-end tests run the real `clang` on every CI platform. Tests that
     start stub executables must expect application control to block them
     on some Windows machines and report that as an environment problem.
+
+## Amendments on acceptance
+
+* The option of `pinguer build` and `pinguer run` is `--clang <path>`.
+* The minimum versions are clang 16, the first with `-fms-runtime-lib`,
+  which links the C runtime that the runtime library expects on Windows,
+  and Apple clang 15, of Xcode 15, which is based on LLVM 16. CI runs a
+  newer `clang` on each platform.
+* On Linux, the versioned names tried are `clang-40` down to `clang-16`
+  in each `PATH` directory.
+* Requirement 6 is met by the compilation itself: the driver passes
+  `--target` with the triple, and a `clang` that does not support it
+  fails, which is reported with its standard error.
+* Requirement 7: the emitted IR has the target triple but no data layout,
+  which `clang` supplies for the triple
+  ([ADR-0039](0039-code-generation.md)).
 
 ## Consequences
 

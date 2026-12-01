@@ -234,6 +234,14 @@ define_codes! {
 
     /// The compiler runs on a platform that is not one of its targets.
     UNSUPPORTED_HOST = 6001, "the compiler's platform is not a supported target";
+    /// The search for `clang` found no usable one.
+    NO_CLANG = 6002, "no usable `clang` was found";
+    /// The `clang` named on the command line or by `PINGUER_CLANG` could
+    /// not be started.
+    CLANG_NOT_STARTED = 6003, "`clang` could not be started";
+    /// The `clang` named on the command line or by `PINGUER_CLANG` has an
+    /// unsupported or unrecognized version.
+    CLANG_UNSUPPORTED = 6004, "unsupported `clang` version";
 }
 
 #[cfg(test)]
