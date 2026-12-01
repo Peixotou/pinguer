@@ -727,3 +727,176 @@ bb0:
 "#,
     );
 }
+
+#[test]
+fn conversions_check_the_range_of_their_target_type() {
+    let text = "import std.io
+
+func narrow(x: i64) -> u8 {
+    return x as u8
+}
+
+func whole(x: f64) -> i32 {
+    return x as i32
+}
+
+func code(c: char) -> i8 {
+    return c as i8
+}
+
+func main() {
+    io.println(narrow(200))
+    io.println(whole(-2.5))
+    io.println(code('A'))
+    io.println(7 as f32)
+    io.println(300 as u16)
+    io.println(2.9 as u8)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f3
+
+func f0 narrow(_0: i64) -> u8 {
+    _1: bool
+    _2: bool
+    _3: bool
+    _4: u8
+bb0:
+    _1 = lt _0, 0_i64
+    _2 = gt _0, 255_i64
+    _3 = or _1, _2
+    branch _3, bb1, bb2
+bb1:
+    trap conversion out of range at 4:12
+bb2:
+    _4 = convert _0 to u8
+    return _4
+}
+
+func f1 whole(_0: f64) -> i32 {
+    _1: f64
+    _2: bool
+    _3: bool
+    _4: bool
+    _5: bool
+    _6: i32
+bb0:
+    _1 = trunc _0
+    _2 = ge _1, -2147483648.0_f64
+    _3 = lt _1, 2147483648.0_f64
+    _4 = and _2, _3
+    _5 = not _4
+    branch _5, bb1, bb2
+bb1:
+    trap conversion out of range at 8:12
+bb2:
+    _6 = convert _1 to i32
+    return _6
+}
+
+func f2 code(_0: char) -> i8 {
+    _1: bool
+    _2: i8
+bb0:
+    _1 = gt _0, '\u{7f}'
+    branch _1, bb1, bb2
+bb1:
+    trap conversion out of range at 12:12
+bb2:
+    _2 = convert _0 to i8
+    return _2
+}
+
+func f3 main() -> () {
+    _0: u8
+    _1: i32
+    _2: i8
+    _3: f32
+    _4: u16
+    _5: u8
+bb0:
+    _0 = call f0(200_i64)
+    print _0
+    print newline
+    _1 = call f1(-2.5_f64)
+    print _1
+    print newline
+    _2 = call f2('A')
+    print _2
+    print newline
+    _3 = convert 7_i64 to f32
+    print _3
+    print newline
+    _4 = convert 300_i64 to u16
+    print _4
+    print newline
+    _5 = convert 2.0_f64 to u8
+    print _5
+    print newline
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn conversions_that_cannot_trap_have_no_check() {
+    let text = "func widen(x: u8) -> i64 {
+    return x as i64
+}
+
+func same(x: i64) -> i64 {
+    return x as i64
+}
+
+func scalar(c: char) -> u32 {
+    return c as u32
+}
+
+func single(x: f64) -> f32 {
+    return x as f32
+}
+
+func main() {
+    let a = widen(1)
+    let b = same(2)
+    let c = scalar('a')
+    let d = single(0.5)
+}
+";
+    let program = lower(text).to_string();
+    assert!(!program.contains("trap"), "{program}");
+    assert!(
+        program.contains("    _1 = convert _0 to i64\n"),
+        "{program}"
+    );
+    assert!(program.contains("bb0:\n    return _0\n"), "{program}");
+    assert!(
+        program.contains("    _1 = convert _0 to u32\n"),
+        "{program}"
+    );
+    assert!(
+        program.contains("    _1 = convert _0 to f32\n"),
+        "{program}"
+    );
+}
+
+#[test]
+fn a_float_conversion_to_an_unsigned_type_starts_its_range_at_zero() {
+    let text = "func bytes(x: f32) -> u16 {
+    return x as u16
+}
+
+func main() {
+    let b = bytes(1.5)
+}
+";
+    let program = lower(text).to_string();
+    assert!(program.contains("    _1 = trunc _0\n"), "{program}");
+    assert!(program.contains("    _2 = ge _1, 0.0_f32\n"), "{program}");
+    assert!(
+        program.contains("    _3 = lt _1, 65536.0_f32\n"),
+        "{program}"
+    );
+}

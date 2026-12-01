@@ -5,6 +5,7 @@
 //! hands on (ADR-0037): finding an error node or an erroneous type means a
 //! bug in an earlier stage, and panics.
 
+mod convert;
 mod expr;
 mod function;
 mod ops;
