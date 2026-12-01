@@ -132,11 +132,16 @@ impl Builder<'_> {
         }
         if let Some(block) = &if_stmt.else_block {
             self.stmts(&block.stmts);
+            completed.extend(self.open_block());
+            let end = self.new_block();
+            self.goto_from(&completed, end);
+            self.switch_to(end);
+        } else {
+            // Without an `else`, control continues in the block reached
+            // when no condition holds, which is new and still empty.
+            let end = self.open_block().expect("a new block is open");
+            self.goto_from(&completed, end);
         }
-        completed.extend(self.open_block());
-        let end = self.new_block();
-        self.goto_from(&completed, end);
-        self.switch_to(end);
     }
 
     /// `while`: the condition is tested before each iteration, in a block

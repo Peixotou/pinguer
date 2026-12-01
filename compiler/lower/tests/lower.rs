@@ -77,8 +77,6 @@ bb2:
 bb3:
     return _2
 bb4:
-    goto bb5
-bb5:
     return 0_i32
 }
 
@@ -138,8 +136,6 @@ bb3:
 bb4:
     goto bb1
 bb5:
-    goto bb6
-bb6:
     _1 = false
     goto bb3
 }
