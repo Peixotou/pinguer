@@ -224,6 +224,7 @@ Commands:
   debug tokens <file>   Print the token stream of a source file
   debug ast <file>      Print the syntax tree of a source file
   debug pir <file>      Print the PIR of a program free of errors
+  debug llvm <file>     Print the LLVM IR of a program free of errors
 
 Planned commands (not available in {VERSION}):
   {planned}
@@ -250,9 +251,11 @@ fn debug(args: &[OsString], output: &mut Output) -> u8 {
         Some(command) if command == "tokens" => debug_tokens(&args[1..], output),
         Some(command) if command == "ast" => debug_ast(&args[1..], output),
         Some(command) if command == "pir" => debug_pir(&args[1..], output),
+        Some(command) if command == "llvm" => debug_llvm(&args[1..], output),
         Some(other) => output.usage_error(&format!("unknown debug command `{}`", other.display())),
-        None => output
-            .usage_error("missing debug command; the available ones are `tokens`, `ast` and `pir`"),
+        None => output.usage_error(
+            "missing debug command; the available ones are `tokens`, `ast`, `pir` and `llvm`",
+        ),
     }
 }
 
@@ -415,6 +418,42 @@ fn debug_pir(args: &[OsString], output: &mut Output) -> u8 {
     finish(&diagnostics)
 }
 
+/// `debug llvm <file>`: prints the LLVM IR module (ADR-0039) that the
+/// driver generates for the platform the compiler runs on, which must be
+/// a target, from a program free of errors. A file with errors prints
+/// only its diagnostics.
+fn debug_llvm(args: &[OsString], output: &mut Output) -> u8 {
+    let path = match source_path("debug llvm", args, output) {
+        Ok(path) => path,
+        Err(status) => return status,
+    };
+    let mut map = SourceMap::new();
+    let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
+    let Some(file) = load_source(&mut map, path, &mut diagnostics, output) else {
+        return status::COMPILE_ERROR;
+    };
+
+    let frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
+    if let Some(program) = frontend.program() {
+        match pinguer_driver::Target::host() {
+            Some(target) => output.out(&program.llvm(&map, target)),
+            None => diagnostics.push(unsupported_host()),
+        }
+    }
+    output.diagnostics(&map, &diagnostics);
+    finish(&diagnostics)
+}
+
+/// The compiler runs on a platform that is not one of its targets, and
+/// cannot generate code for it.
+fn unsupported_host() -> Diagnostic {
+    Diagnostic::error(format!(
+        "this platform is not a target of Pinguer {VERSION}"
+    ))
+    .with_code(codes::UNSUPPORTED_HOST)
+    .with_note("the targets are Windows (MSVC), Linux (GNU) and macOS, on x86-64 and AArch64")
+}
+
 /// The exit status of a command whose input produced `diagnostics`.
 fn finish(diagnostics: &Diagnostics) -> u8 {
     if diagnostics.has_errors() {
@@ -463,4 +502,26 @@ fn load_error(path: &Path, error: &SourceError) -> Diagnostic {
         _ => {}
     }
     diagnostic
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The continuous integration platforms are all targets, so the
+    /// diagnostic of a platform that is not one is checked here.
+    #[test]
+    fn an_unsupported_platform_is_reported_with_the_targets() {
+        let diagnostic = unsupported_host();
+        assert_eq!(diagnostic.code, Some(codes::UNSUPPORTED_HOST));
+        assert_eq!(
+            diagnostic.code.map(|code| code.to_string()).as_deref(),
+            Some("P6001")
+        );
+        assert_eq!(
+            diagnostic.message,
+            "this platform is not a target of Pinguer 0.1.0-dev"
+        );
+        assert!(diagnostic.notes.iter().any(|note| note.contains("macOS")));
+    }
 }

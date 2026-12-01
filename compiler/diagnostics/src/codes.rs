@@ -231,6 +231,9 @@ define_codes! {
     /// An `as` conversion of a constant value that the target type cannot
     /// represent, such as `256 as u8` or a NaN converted to an integer.
     CONVERSION_OUT_OF_RANGE = 4023, "conversion of a value out of the target type's range";
+
+    /// The compiler runs on a platform that is not one of its targets.
+    UNSUPPORTED_HOST = 6001, "the compiler's platform is not a supported target";
 }
 
 #[cfg(test)]

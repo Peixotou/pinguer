@@ -13,6 +13,7 @@ Decision record: [ADR-0010](../adr/0010-cli-exposes-only-implemented-commands.md
 | `pinguer debug tokens <file> [--diagnostic-format human\|json]` | Print the token stream of a file, one token per line, followed by any diagnostics. For compiler development; the output format is **not stable**. |
 | `pinguer debug ast <file> [--diagnostic-format human\|json]` | Print the syntax tree of a file, one node per line, followed by any diagnostics. For compiler development; the output format is **not stable**. |
 | `pinguer debug pir <file> [--diagnostic-format human\|json]` | Print the PIR of a program free of errors, followed by any warnings; a file with errors prints only its diagnostics. For compiler development; the output format is **not stable**. |
+| `pinguer debug llvm <file> [--diagnostic-format human\|json]` | Print the LLVM IR module that the compiler generates from a program free of errors for the platform it runs on, followed by any warnings; a file with errors prints only its diagnostics. For compiler development; the output format is **not stable**. |
 
 `check` runs semantic analysis (name resolution, type checking, control
 flow and constant evaluation) only on a file without lexical or syntax
@@ -69,6 +70,12 @@ block holds instructions and ends with a terminator (`goto`, `branch`,
 carry their type (`1_i64`, `0.5_f64`). The PIR exists only for a program
 that the front end accepted (ADR-0037), so a file with errors prints only
 its diagnostics, with exit status 1.
+
+`debug llvm` prints the LLVM IR module that `clang` would compile
+([ADR-0039](../adr/0039-code-generation.md)): its target triple, the
+string constants, one internal function per Pinguer function and the C
+`main` that calls the runtime around the Pinguer `main`. On a platform
+that is not a target of this version it reports `P6001`.
 
 ## 2. Planned commands
 
