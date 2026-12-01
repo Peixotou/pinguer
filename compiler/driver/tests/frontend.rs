@@ -73,6 +73,35 @@ fn a_checked_program_lowers_to_valid_pir() {
 }
 
 #[test]
+fn a_checked_program_generates_a_module_for_every_target() {
+    for text in examples() {
+        let mut map = SourceMap::new();
+        let file = map.add("test.pgr", text).unwrap();
+        let mut diagnostics = Diagnostics::with_limit(100);
+        let frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
+        let program = frontend.program().expect("a valid program");
+        for target in pinguer_driver::Target::ALL {
+            let module = program.llvm(&map, target);
+            let triple = format!(
+                "target triple = \"{}\"
+",
+                target.triple()
+            );
+            assert!(module.contains(&triple), "{module}");
+            assert!(module.contains(
+                "source_filename = \"test.pgr\"
+"
+            ));
+            assert!(module.contains(
+                "
+define i32 @main() #1 {
+"
+            ));
+        }
+    }
+}
+
+#[test]
 fn semantic_analysis_runs_only_without_lexical_or_syntax_errors() {
     for text in [
         "func main() {\n    let s = \"unclosed\n}\n",

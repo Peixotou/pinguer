@@ -41,6 +41,7 @@ name = "pinguer_driver"
 version = "0.1.0-dev"
 dependencies = [
  "pinguer_ast",
+ "pinguer_codegen",
  "pinguer_diagnostics",
  "pinguer_ir",
  "pinguer_lexer",

@@ -6,6 +6,8 @@ use pinguer_diagnostics::Diagnostics;
 use pinguer_semantic::{Analysis, SymbolId};
 use pinguer_source::{FileId, SourceMap};
 
+use crate::Target;
+
 /// What the front end produced for one file. It cannot be changed, so a
 /// [`Program`] is always the one the stages checked.
 #[derive(Debug)]
@@ -115,5 +117,21 @@ impl<'a> Program<'a> {
     #[must_use]
     pub fn lower(&self, map: &SourceMap) -> pinguer_ir::Program {
         pinguer_lower::lower(self.tree, self.analysis, map.file(self.file))
+    }
+
+    /// Generates the LLVM IR module of the program for `target`
+    /// (ADR-0039), from its PIR.
+    ///
+    /// # Panics
+    ///
+    /// If lowering produced PIR that is not valid, which is a bug in the
+    /// compiler.
+    #[must_use]
+    pub fn llvm(&self, map: &SourceMap, target: Target) -> String {
+        let pir = self.lower(map);
+        if let Err(invalid) = pinguer_ir::validate(&pir) {
+            panic!("internal compiler error: {invalid}");
+        }
+        pinguer_codegen::emit(&pir, target.triple())
     }
 }
