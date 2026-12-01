@@ -223,6 +223,7 @@ Commands:
   check <file>          Report the errors in a source file
   debug tokens <file>   Print the token stream of a source file
   debug ast <file>      Print the syntax tree of a source file
+  debug pir <file>      Print the PIR of a program free of errors
 
 Planned commands (not available in {VERSION}):
   {planned}
@@ -231,7 +232,7 @@ Options:
   -h, --help            Print this help message
   -V, --version         Print version information
 
-Options for `check`, `debug tokens` and `debug ast`:
+Options for `check` and the `debug` commands:
   --diagnostic-format <human|json>
                         How to print diagnostics (default: human). Errors in
                         any command line that contains it are printed in the
@@ -248,10 +249,10 @@ fn debug(args: &[OsString], output: &mut Output) -> u8 {
     match args.first() {
         Some(command) if command == "tokens" => debug_tokens(&args[1..], output),
         Some(command) if command == "ast" => debug_ast(&args[1..], output),
+        Some(command) if command == "pir" => debug_pir(&args[1..], output),
         Some(other) => output.usage_error(&format!("unknown debug command `{}`", other.display())),
-        None => {
-            output.usage_error("missing debug command; the available ones are `tokens` and `ast`")
-        }
+        None => output
+            .usage_error("missing debug command; the available ones are `tokens`, `ast` and `pir`"),
     }
 }
 
@@ -388,6 +389,28 @@ fn debug_ast(args: &[OsString], output: &mut Output) -> u8 {
     // An error here means that standard output was closed, which `Output`
     // records; there is nothing else to report.
     let _ = pinguer_ast::render(&mut Stdout(output), &tree, source);
+    output.diagnostics(&map, &diagnostics);
+    finish(&diagnostics)
+}
+
+/// `debug pir <file>`: prints the PIR (ADR-0038) of a program, which the
+/// driver lowers only when the front end reported no error. A file with
+/// errors has no PIR: only its diagnostics are printed.
+fn debug_pir(args: &[OsString], output: &mut Output) -> u8 {
+    let path = match source_path("debug pir", args, output) {
+        Ok(path) => path,
+        Err(status) => return status,
+    };
+    let mut map = SourceMap::new();
+    let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
+    let Some(file) = load_source(&mut map, path, &mut diagnostics, output) else {
+        return status::COMPILE_ERROR;
+    };
+
+    let frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
+    if let Some(program) = frontend.program() {
+        output.out_fmt(format_args!("{}", program.lower(&map)));
+    }
     output.diagnostics(&map, &diagnostics);
     finish(&diagnostics)
 }

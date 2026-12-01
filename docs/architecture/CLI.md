@@ -12,6 +12,7 @@ Decision record: [ADR-0010](../adr/0010-cli-exposes-only-implemented-commands.md
 | `pinguer check <file> [--diagnostic-format human\|json]` | Report the errors of a source file without generating code: lexical, syntax and semantic errors. Prints nothing when there are none. |
 | `pinguer debug tokens <file> [--diagnostic-format human\|json]` | Print the token stream of a file, one token per line, followed by any diagnostics. For compiler development; the output format is **not stable**. |
 | `pinguer debug ast <file> [--diagnostic-format human\|json]` | Print the syntax tree of a file, one node per line, followed by any diagnostics. For compiler development; the output format is **not stable**. |
+| `pinguer debug pir <file> [--diagnostic-format human\|json]` | Print the PIR of a program free of errors, followed by any warnings; a file with errors prints only its diagnostics. For compiler development; the output format is **not stable**. |
 
 `check` runs semantic analysis (name resolution, type checking, control
 flow and constant evaluation) only on a file without lexical or syntax
@@ -47,6 +48,27 @@ chain, between its operands, and the `Branch` and `Else` lines of an `if`
 statement. Error nodes are `ErrorItem`, `ErrorStmt` and `ErrorExpr`. The
 tree is printed even when the file has errors, so that error recovery can
 be inspected, and the exit status is then 1.
+
+`debug pir` output, the PIR ([ADR-0038](../adr/0038-pir.md)) that code
+generation will start from, one function after another:
+
+```text
+program "hello.pgr", main f0
+
+func f0 main() -> () {
+bb0:
+    print "Hello, Pinguer!"
+    print newline
+    return
+}
+```
+
+Each function lists its parameters, its other locals and its blocks. A
+block holds instructions and ends with a terminator (`goto`, `branch`,
+`return`, `trap <kind> at <line>:<column>` or `unreachable`). Constants
+carry their type (`1_i64`, `0.5_f64`). The PIR exists only for a program
+that the front end accepted (ADR-0037), so a file with errors prints only
+its diagnostics, with exit status 1.
 
 ## 2. Planned commands
 

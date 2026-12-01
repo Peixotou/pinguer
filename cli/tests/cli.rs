@@ -72,6 +72,7 @@ fn help_lists_available_and_planned_commands() {
         );
         assert!(text.contains("debug tokens <file>"), "{text}");
         assert!(text.contains("debug ast <file>"), "{text}");
+        assert!(text.contains("debug pir <file>"), "{text}");
         assert!(text.contains("check <file>"), "{text}");
         assert!(text.contains("new, init, run, build, test, fmt, lint, doc, add, remove"));
     }
@@ -141,6 +142,11 @@ fn debug_usage_errors() {
         (
             &["debug", "ast", "--tree", "a.pgr"],
             "unknown option `--tree`",
+        ),
+        (&["debug", "pir"], "missing source file for `debug pir`"),
+        (
+            &["debug", "pir", "a.pgr", "b.pgr"],
+            "`debug pir` accepts exactly one file",
         ),
         (
             &["debug", "tokens", "--verbose", "a.pgr"],
@@ -322,6 +328,33 @@ File @1:1-6:1 nodes=8
           String #7 @4:16-4:33 \"Hello, Pinguer!\"
 ";
     assert_eq!(stdout(&output), expected);
+}
+
+#[test]
+fn debug_pir_prints_the_pir_of_a_valid_program() {
+    let output = pinguer(&["debug", "pir", "hello.pgr"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(output.stderr.is_empty());
+    let expected = "program \"hello.pgr\", main f0
+
+func f0 main() -> () {
+bb0:
+    print \"Hello, Pinguer!\"
+    print newline
+    return
+}
+";
+    assert_eq!(stdout(&output), expected);
+}
+
+#[test]
+fn debug_pir_prints_only_diagnostics_for_a_program_with_errors() {
+    for fixture in ["semantic_errors.pgr", "syntax_errors.pgr"] {
+        let output = pinguer(&["debug", "pir", fixture]);
+        assert_eq!(output.status.code(), Some(1), "{fixture}");
+        assert!(output.stdout.is_empty(), "{fixture}: {}", stdout(&output));
+        assert!(stderr(&output).contains("error["), "{fixture}");
+    }
 }
 
 #[test]
