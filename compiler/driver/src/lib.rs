@@ -2,11 +2,13 @@
 //! order, and hands later stages only what the earlier ones accepted.
 
 mod artifact;
+mod build;
 mod frontend;
 mod target;
 mod toolchain;
 
 pub use artifact::{OutputError, check_output, executable_name};
+pub use build::{TempDir, build, clang_args, find_runtime};
 pub use frontend::{Frontend, Program, frontend};
 pub use target::{Arch, ByteOrder, ExecutableFormat, Os, Target};
 pub use toolchain::{

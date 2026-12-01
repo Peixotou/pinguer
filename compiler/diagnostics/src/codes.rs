@@ -242,6 +242,12 @@ define_codes! {
     /// The `clang` named on the command line or by `PINGUER_CLANG` has an
     /// unsupported or unrecognized version.
     CLANG_UNSUPPORTED = 6004, "unsupported `clang` version";
+    /// `clang` or the linker it runs reported an error.
+    CLANG_FAILED = 6005, "`clang` failed to compile or link the program";
+    /// The runtime library is not where the compiler looks for it.
+    RUNTIME_NOT_FOUND = 6006, "runtime library not found";
+    /// A file or directory of the build could not be created or written.
+    BUILD_FILE_ERROR = 6007, "a file of the build could not be written";
 }
 
 #[cfg(test)]
