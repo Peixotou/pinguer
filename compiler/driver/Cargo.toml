@@ -18,6 +18,8 @@ pinguer_lexer.workspace = true
 pinguer_ast.workspace = true
 pinguer_parser.workspace = true
 pinguer_semantic.workspace = true
+pinguer_ir.workspace = true
+pinguer_lower.workspace = true
 
 [dev-dependencies]
 # Only the tests compare constant evaluation with the runtime.

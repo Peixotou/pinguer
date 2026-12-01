@@ -10,6 +10,7 @@ use pinguer_source::{FileId, SourceMap};
 /// [`Program`] is always the one the stages checked.
 #[derive(Debug)]
 pub struct Frontend {
+    file: FileId,
     tree: ast::File,
     analysis: Option<Analysis>,
     errors: bool,
@@ -28,6 +29,7 @@ pub fn frontend(map: &SourceMap, file: FileId, diagnostics: &mut Diagnostics) ->
     let analysis = (diagnostics.error_count() == before)
         .then(|| pinguer_semantic::analyze(&tree, diagnostics));
     Frontend {
+        file,
         tree,
         analysis,
         errors: diagnostics.error_count() > before,
@@ -63,6 +65,7 @@ impl Frontend {
         }
         let analysis = self.analysis.as_ref()?;
         Some(Program {
+            file: self.file,
             tree: &self.tree,
             analysis,
             entry: analysis.entry()?,
@@ -74,12 +77,19 @@ impl Frontend {
 /// code generation (ADR-0037).
 #[derive(Clone, Copy, Debug)]
 pub struct Program<'a> {
+    file: FileId,
     tree: &'a ast::File,
     analysis: &'a Analysis,
     entry: SymbolId,
 }
 
 impl<'a> Program<'a> {
+    /// The source file of the program.
+    #[must_use]
+    pub fn file(&self) -> FileId {
+        self.file
+    }
+
     /// The syntax tree, without error nodes.
     #[must_use]
     pub fn tree(&self) -> &'a ast::File {
@@ -97,5 +107,13 @@ impl<'a> Program<'a> {
     #[must_use]
     pub fn entry(&self) -> SymbolId {
         self.entry
+    }
+
+    /// Lowers the program to PIR (ADR-0038), the input of code
+    /// generation. `map` must hold the program's source file, which names
+    /// the program and locates its traps.
+    #[must_use]
+    pub fn lower(&self, map: &SourceMap) -> pinguer_ir::Program {
+        pinguer_lower::lower(self.tree, self.analysis, map.file(self.file))
     }
 }

@@ -54,6 +54,25 @@ fn a_valid_program_is_handed_on() {
 }
 
 #[test]
+fn a_checked_program_lowers_to_valid_pir() {
+    for text in examples() {
+        let mut map = SourceMap::new();
+        let file = map.add("test.pgr", text).unwrap();
+        let mut diagnostics = Diagnostics::with_limit(100);
+        let frontend = pinguer_driver::frontend(&map, file, &mut diagnostics);
+        let program = frontend.program().expect("a valid program");
+        assert_eq!(program.file(), file);
+        let pir = program.lower(&map);
+        if let Err(invalid) = pinguer_ir::validate(&pir) {
+            panic!("{invalid}\n{pir}");
+        }
+        assert_eq!(&*pir.file, "test.pgr");
+        let main = pir.function(pir.main).expect("the entry point");
+        assert_eq!(&*main.name, "main");
+    }
+}
+
+#[test]
 fn semantic_analysis_runs_only_without_lexical_or_syntax_errors() {
     for text in [
         "func main() {\n    let s = \"unclosed\n}\n",

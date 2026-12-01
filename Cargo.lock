@@ -35,7 +35,9 @@ version = "0.1.0-dev"
 dependencies = [
  "pinguer_ast",
  "pinguer_diagnostics",
+ "pinguer_ir",
  "pinguer_lexer",
+ "pinguer_lower",
  "pinguer_parser",
  "pinguer_runtime",
  "pinguer_semantic",
