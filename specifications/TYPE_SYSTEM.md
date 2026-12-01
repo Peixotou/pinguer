@@ -180,14 +180,14 @@ All conversions are explicit, written `expr as T`. The `as` operator is
 | `f32` → `f64` | Exact. |
 | `f64` → `f32` | Rounded to nearest (ties to even); values beyond the `f32` range become infinities. |
 | `char` → integer | The scalar value. Traps if it does not fit in `T` (for example `'é' as u8` is valid; `'🐧' as u8` traps). |
-| `T` → `T` | Identity. |
+| `T` → `T` | Identity, for every type: `bool`, `char`, `string` and `()` included. |
 
 All other conversions are compile-time errors, including:
 
 * integer → `char`, because not every integer is a scalar value
   (**Proposal:** `char.fromU32(n) -> Option<char>`);
 * `bool` → integer and integer → `bool`;
-* any conversion to or from `string`.
+* any conversion between `string` and another type.
 
 When the operand is a constant expression, a conversion that would trap is a
 compile-time error.
