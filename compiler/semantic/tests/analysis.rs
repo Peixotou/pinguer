@@ -2828,6 +2828,17 @@ mod loops {
     }
 
     #[test]
+    fn a_break_reached_through_an_erroneous_loop_leaves_it_unknown() {
+        // Were `missing` a constant `true`, the `break` could not be reached
+        // and the outer loop would not complete.
+        let text = "const T = true\nfunc f() -> int {\n    while T {\n        while missing {\n        }\n        break\n    }\n}";
+        assert_eq!(codes(text), ["P3004"]);
+        // A `break` reached for certain still leaves its loop.
+        let text = "func f() -> int {\n    while missing {\n        break\n    }\n}";
+        assert_eq!(codes(text), ["P3004", "P4016"]);
+    }
+
+    #[test]
     fn statements_after_a_loop_with_an_erroneous_condition_are_analysed() {
         for (text, expected) in [
             (

@@ -113,7 +113,7 @@ impl Analyzer<'_> {
     /// order in which they execute, so that the first trap reported is the
     /// first that would happen.
     pub(crate) fn fold_certain(&mut self, expr: &ast::Expr) {
-        if !self.certain || !self.reachable || self.returned || self.trapped {
+        if !self.certain || self.reach == crate::body::Flow::Ends || self.returned || self.trapped {
             return;
         }
         let mut pending = Vec::new();

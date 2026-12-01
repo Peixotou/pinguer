@@ -6,9 +6,10 @@ use pinguer_diagnostics::{Diagnostic, codes};
 use crate::eval::LoopCondition;
 use crate::{Analyzer, SymbolId, SymbolKind, Type};
 
-/// Whether control can continue after a statement (ADR-0035).
+/// Whether control can continue after a statement, or reach one
+/// (ADR-0035).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Flow {
+pub(crate) enum Flow {
     /// Control can continue.
     Continues,
     /// Control cannot continue: the statements after it are unreachable.
@@ -57,7 +58,7 @@ impl<'a> Analyzer<'a> {
             )
         });
         self.loops.clear();
-        self.reachable = true;
+        self.reach = Flow::Continues;
         self.certain = true;
         self.returned = false;
         self.trapped = false;
@@ -99,17 +100,17 @@ impl<'a> Analyzer<'a> {
         flow
     }
 
-    /// Analyses a sequence of statements, all of them, and returns whether
-    /// control can reach its end: not if one of them cannot complete. A
-    /// statement after one that cannot complete is unreachable.
+    /// Analyses a sequence of statements, all of them, and returns the flow
+    /// through it: it ends if one of them ends. A statement is reached as
+    /// the sequence is and then as the statements before it let it be.
     fn stmts(&mut self, stmts: &'a [ast::Stmt]) -> Flow {
-        let reachable = self.reachable;
+        let reach = self.reach;
         let mut flow = Flow::Continues;
         for stmt in stmts {
-            self.reachable = reachable && flow != Flow::Ends;
+            self.reach = reach.then(flow);
             flow = flow.then(self.stmt(stmt));
         }
-        self.reachable = reachable;
+        self.reach = reach;
         flow
     }
 
@@ -163,16 +164,17 @@ impl<'a> Analyzer<'a> {
                 self.fold_certain(cond);
                 let condition = self.loop_condition(cond, errors);
                 let certain = std::mem::replace(&mut self.certain, false);
-                self.loops.push(false);
+                self.loops.push(Flow::Ends);
                 self.block(body);
-                let exited = self.loops.pop().unwrap_or(false);
+                // How the loop is left through a `break`, if it is.
+                let exit = self.loops.pop().unwrap_or(Flow::Ends);
                 self.certain = certain;
-                match condition {
-                    _ if exited => Flow::Continues,
+                let condition = match condition {
                     LoopCondition::Endless => Flow::Ends,
                     LoopCondition::Erroneous => Flow::Unknown,
                     LoopCondition::Ordinary => Flow::Continues,
-                }
+                };
+                condition.or(exit)
             }
             ast::StmtKind::Break | ast::StmtKind::Continue if self.loops.is_empty() => {
                 let (code, keyword) = if stmt.kind == ast::StmtKind::Break {
@@ -222,10 +224,10 @@ impl<'a> Analyzer<'a> {
                 Flow::Ends
             }
             ast::StmtKind::Break => {
-                if self.reachable
-                    && let Some(exited) = self.loops.last_mut()
-                {
-                    *exited = true;
+                // A `break` reached only through unknown flow leaves its loop
+                // in an unknown way.
+                if let Some(exit) = self.loops.last_mut() {
+                    *exit = exit.or(self.reach);
                 }
                 Flow::Ends
             }

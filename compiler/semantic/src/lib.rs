@@ -91,7 +91,7 @@ pub fn analyze(file: &ast::File, diagnostics: &mut Diagnostics) -> Analysis {
         builtins: [None; 2],
         ret: (Type::Unit, None),
         loops: Vec::new(),
-        reachable: true,
+        reach: body::Flow::Continues,
         quiet: false,
         quiet_trap: false,
         certain: false,
@@ -128,11 +128,13 @@ struct Analyzer<'a> {
     /// it is written.
     ret: (Type, Option<pinguer_source::Span>),
     /// The `while` loops that enclose the statement being analysed, from
-    /// the outermost, each with whether a reachable `break` exits it.
-    loops: Vec<bool>,
+    /// the outermost, each with how a `break` leaves it: `Ends` if none is
+    /// reachable.
+    loops: Vec<body::Flow>,
     /// Whether the statement being analysed is reachable
-    /// (LANGUAGE_SPECIFICATION.md §7).
-    reachable: bool,
+    /// (LANGUAGE_SPECIFICATION.md §7): `Unknown` if only through a loop
+    /// whose condition has an error, `Ends` if not.
+    reach: body::Flow,
     /// Whether traps found by constant evaluation are not to be reported:
     /// set while a condition is evaluated a second time.
     quiet: bool,
