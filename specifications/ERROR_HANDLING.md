@@ -106,9 +106,9 @@ follows it, which includes postfix chains and `**`:
   Mixing is an error: an `Option` in a `Result` function must be converted
   explicitly (for example `try value.okOr(MissingValue)`), and a `Result` in an
   `Option` function with `.ok()`.
-* `main` may return `Result<(), E>` (**Unresolved:** spelling of the unit type,
-  see C4). An `Err` returned from `main` is printed to standard error and the
-  process exits with a non-zero status.
+* `main` may return `Result<(), E>`, also written `Result<void, E>` (C4). An
+  `Err` returned from `main` is printed to standard error and the process
+  exits with a non-zero status.
 
 **Exceptional behaviour.** `try` never traps. On failure it performs an
 ordinary early return: local values are destroyed as on any `return`, and no

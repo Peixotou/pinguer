@@ -31,11 +31,15 @@ time, and programs with type errors are rejected before code generation.
 | `f32`, `f64` | IEEE 754 binary32 and binary64 | 4, 8 bytes |
 | `char` | a Unicode scalar value (U+0000–U+D7FF, U+E000–U+10FFFF) | 4 bytes |
 | `string` | an immutable sequence of UTF-8 encoded text | see [ABI.md](ABI.md) |
-| `()` | the unit type, with the single value `()` | 0 bytes |
+| `()`, `void` | the unit type, with the single value `()` | 0 bytes |
 
 * `int` is a type alias, not a distinct type: `int` and `i64` are
   interchangeable. `int` is 64 bits on every platform, independent of pointer
   width, so that program behaviour does not depend on the target.
+* `void` is likewise a second name of the unit type (C4, §12): `-> void` and
+  `-> ()` mean the same, and both are rarely written, since a function
+  without `->` returns `()`. Like `int`, it is an identifier in the type
+  namespace, not a keyword; the value is still written `()`.
 * Pointer-sized integers (`isize`, `usize`) are a **Proposal**; they become
   necessary with arrays and indexing.
 * There is currently no `float` alias; floating-point code names its
@@ -246,7 +250,8 @@ follow the usefulness-based approach used by Rust and OCaml. See
 5. Whether to add implicit widening for literals only (already covered) or
    also for values in specific safe cases (currently: no).
 6. **C4 — `void`.** Should the unit type `()` be spelled `void`?
-   *Recommendation:* yes. `void` becomes the prelude name of the unit type
+   *Adopted on 2026-12-01* (§2). The recommendation was: `void` becomes the
+   prelude name of the unit type
    (an identifier, like `int`, not a keyword), and `()` remains only as the
    value in the rare generic case (`Ok(())`). Unlike C's `void`, it is a real
    zero-sized type usable in generics (`Result<void, Error>`), as Swift's

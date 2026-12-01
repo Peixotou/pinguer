@@ -82,10 +82,11 @@ reserved keywords as reserved (`P2017`).
 ## 5. Pending decisions
 
 Each item has documented options and a recommendation; none is adopted yet.
+C4, `void` as a name of the unit type, was adopted on 2026-12-01
+([TYPE_SYSTEM §2](TYPE_SYSTEM.md#2-primitive-types)).
 
 | # | Question | Recommendation | Where documented |
 |---|---|---|---|
-| C4 | Spell the unit type `void`? | Yes: `void` as the prelude name of `()` | [TYPE_SYSTEM §12](TYPE_SYSTEM.md#12-unresolved-questions) |
 | C5 | `float` as an alias of `f64`? | Yes, like `int` | [TYPE_SYSTEM §12](TYPE_SYSTEM.md#12-unresolved-questions) |
 | C6 | String interpolation syntax | `"${expr}"`; must be decided **before v0.1.0** | [LEXICAL_STRUCTURE §5.5](LEXICAL_STRUCTURE.md#55-string-literals), [ADR-0025](../docs/adr/0025-string-interpolation-syntax.md) |
 | C7 | Closure syntax `x => expr` | Yes | [FUNCTIONAL_PROGRAMMING §2](FUNCTIONAL_PROGRAMMING.md#2-closures-unresolved) |
