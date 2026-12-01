@@ -54,6 +54,14 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      # The end-to-end tests build programs with this clang (ADR-0026).
+      - name: Report clang
+        shell: bash
+        run: |
+          version=$( (clang --version 2>/dev/null || "/c/Program Files/LLVM/bin/clang.exe" --version) | head -n 1)
+          echo "::notice title=clang on ${{ matrix.os }}::$version"
+      # Also places the runtime library next to `pinguer`, where `pinguer
+      # build` finds it.
       - name: Build
         run: cargo build --workspace --all-targets --locked
       - name: Test
