@@ -43,6 +43,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pinguer_ir"
+version = "0.1.0-dev"
+
+[[package]]
 name = "pinguer_lexer"
 version = "0.1.0-dev"
 dependencies = [

@@ -8,6 +8,7 @@ members = [
     "compiler/parser",
     "compiler/semantic",
     "compiler/driver",
+    "compiler/ir",
     "runtime",
     "cli",
 ]
