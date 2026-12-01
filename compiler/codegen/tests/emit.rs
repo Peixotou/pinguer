@@ -219,3 +219,155 @@ bb0:
     assert!(text.contains("target triple = \"aarch64-apple-darwin\"\n"));
     assert!(text.contains("attributes #0 = { nounwind }\n"), "{text}");
 }
+
+/// The module of a `main` that assigns each of `values` to a local of its
+/// type.
+fn operations(values: Vec<(Ty, Value)>) -> String {
+    let locals: Vec<Ty> = values.iter().map(|(ty, _)| *ty).collect();
+    let insts = values
+        .into_iter()
+        .zip(0..)
+        .map(|((_, value), index)| Inst::Assign(Local(index), value))
+        .collect();
+    let main = main_fn(
+        locals,
+        vec![Block {
+            insts,
+            terminator: Terminator::Return(None),
+        }],
+    );
+    pinguer_codegen::emit(&program(vec![main], 0), "x86_64-unknown-linux-gnu")
+}
+
+#[test]
+fn signedness_selects_integer_instructions() {
+    let i32_ = |value| int(value, IntTy::I32);
+    let u32_ = |value| int(value, IntTy::U32);
+    let i32t = Ty::Int(IntTy::I32);
+    let u32t = Ty::Int(IntTy::U32);
+    let text = operations(vec![
+        (i32t, Value::Binary(BinaryOp::Div, i32_(-7), i32_(2))),
+        (u32t, Value::Binary(BinaryOp::Div, u32_(7), u32_(2))),
+        (i32t, Value::Binary(BinaryOp::Rem, i32_(-7), i32_(2))),
+        (u32t, Value::Binary(BinaryOp::Rem, u32_(7), u32_(2))),
+        (i32t, Value::Binary(BinaryOp::Shr, i32_(-8), i32_(1))),
+        (u32t, Value::Binary(BinaryOp::Shr, u32_(8), u32_(1))),
+        (Ty::Bool, Value::Binary(BinaryOp::Lt, i32_(-1), i32_(0))),
+        (Ty::Bool, Value::Binary(BinaryOp::Ge, u32_(1), u32_(0))),
+        (i32t, Value::Binary(BinaryOp::Add, i32_(1), i32_(2))),
+        (i32t, Value::Binary(BinaryOp::Shl, i32_(1), i32_(3))),
+        (i32t, Value::Binary(BinaryOp::BitXor, i32_(5), i32_(3))),
+        (i32t, Value::Unary(UnaryOp::Neg, i32_(4))),
+        (i32t, Value::Unary(UnaryOp::BitNot, i32_(4))),
+        (
+            Ty::Bool,
+            Value::Unary(UnaryOp::Not, Operand::Const(Const::Bool(true))),
+        ),
+        (Ty::Bool, Value::Overflows(CheckedOp::Mul, i32_(1), i32_(2))),
+        (Ty::Bool, Value::Overflows(CheckedOp::Sub, u32_(1), u32_(2))),
+    ]);
+    let expected = "\
+bb0:
+  %t0 = sdiv i32 -7, 2
+  store i32 %t0, ptr %l0
+  %t1 = udiv i32 7, 2
+  store i32 %t1, ptr %l1
+  %t2 = srem i32 -7, 2
+  store i32 %t2, ptr %l2
+  %t3 = urem i32 7, 2
+  store i32 %t3, ptr %l3
+  %t4 = ashr i32 -8, 1
+  store i32 %t4, ptr %l4
+  %t5 = lshr i32 8, 1
+  store i32 %t5, ptr %l5
+  %t6 = icmp slt i32 -1, 0
+  store i1 %t6, ptr %l6
+  %t7 = icmp uge i32 1, 0
+  store i1 %t7, ptr %l7
+  %t8 = add i32 1, 2
+  store i32 %t8, ptr %l8
+  %t9 = shl i32 1, 3
+  store i32 %t9, ptr %l9
+  %t10 = xor i32 5, 3
+  store i32 %t10, ptr %l10
+  %t11 = sub i32 0, 4
+  store i32 %t11, ptr %l11
+  %t12 = xor i32 4, -1
+  store i32 %t12, ptr %l12
+  %t13 = xor i1 true, true
+  store i1 %t13, ptr %l13
+  %t14 = call { i32, i1 } @llvm.smul.with.overflow.i32(i32 1, i32 2)
+  %t15 = extractvalue { i32, i1 } %t14, 1
+  store i1 %t15, ptr %l14
+  %t16 = call { i32, i1 } @llvm.usub.with.overflow.i32(i32 1, i32 2)
+  %t17 = extractvalue { i32, i1 } %t16, 1
+  store i1 %t17, ptr %l15
+  ret void
+";
+    assert!(text.contains(expected), "{text}");
+    for declaration in [
+        "declare { i32, i1 } @llvm.smul.with.overflow.i32(i32, i32)\n",
+        "declare { i32, i1 } @llvm.usub.with.overflow.i32(i32, i32)\n",
+    ] {
+        assert!(text.contains(declaration), "{text}");
+    }
+}
+
+#[test]
+fn floating_point_operations_are_ieee_and_ne_is_unordered() {
+    let f = |value: f64| Operand::Const(Const::F64(value.to_bits()));
+    let g = |value: f32| Operand::Const(Const::F32(value.to_bits()));
+    let text = operations(vec![
+        (Ty::F64, Value::Binary(BinaryOp::Rem, f(7.5), f(2.0))),
+        (Ty::Bool, Value::Binary(BinaryOp::Ne, f(1.0), f(2.0))),
+        (Ty::Bool, Value::Binary(BinaryOp::Le, f(1.0), f(2.0))),
+        (Ty::F32, Value::Unary(UnaryOp::Neg, g(1.5))),
+        (Ty::F32, Value::Unary(UnaryOp::Trunc, g(-1.5))),
+    ]);
+    let expected = "\
+  %t0 = frem double 0x401E000000000000, 0x4000000000000000
+  store double %t0, ptr %l0
+  %t1 = fcmp une double 0x3FF0000000000000, 0x4000000000000000
+  store i1 %t1, ptr %l1
+  %t2 = fcmp ole double 0x3FF0000000000000, 0x4000000000000000
+  store i1 %t2, ptr %l2
+  %t3 = fneg float 0x3FF8000000000000
+  store float %t3, ptr %l3
+  %t4 = call float @llvm.trunc.f32(float 0xBFF8000000000000)
+  store float %t4, ptr %l4
+";
+    assert!(text.contains(expected), "{text}");
+    assert!(
+        text.contains("declare float @llvm.trunc.f32(float)\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn characters_compare_unsigned_and_strings_through_the_helper() {
+    let c = |value| Operand::Const(Const::Char(value));
+    let s = |value: &str| Operand::Const(Const::Str(value.into()));
+    let text = operations(vec![
+        (Ty::Bool, Value::Binary(BinaryOp::Lt, c('a'), c('é'))),
+        (Ty::Bool, Value::Binary(BinaryOp::Eq, s("ab"), s(""))),
+        (Ty::Bool, Value::Binary(BinaryOp::Ne, s("ab"), s("ab"))),
+    ]);
+    let expected = "\
+  %t0 = icmp ult i32 97, 233
+  store i1 %t0, ptr %l0
+  %t1 = call i1 @pinguer.str_eq(ptr @.str.0, i64 2, ptr @.str.1, i64 0)
+  store i1 %t1, ptr %l1
+  %t2 = call i1 @pinguer.str_eq(ptr @.str.0, i64 2, ptr @.str.0, i64 2)
+  %t3 = xor i1 %t2, true
+  store i1 %t3, ptr %l2
+";
+    assert!(text.contains(expected), "{text}");
+    assert_eq!(
+        text.matches("define internal i1 @pinguer.str_eq(").count(),
+        1
+    );
+    assert!(
+        text.contains("declare i32 @memcmp(ptr, ptr, i64) #1\n"),
+        "{text}"
+    );
+}

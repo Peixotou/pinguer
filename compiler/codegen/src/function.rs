@@ -136,7 +136,7 @@ impl Emitter<'_> {
     }
 
     /// The pointer and the length of a string operand.
-    fn string_parts(&mut self, operand: &ir::Operand) -> (String, String) {
+    pub(crate) fn string_parts(&mut self, operand: &ir::Operand) -> (String, String) {
         if let ir::Operand::Const(ir::Const::Str(value)) = operand {
             let index = self.module.string(value);
             return (format!("@.str.{index}"), value.len().to_string());
@@ -283,7 +283,10 @@ impl Emitter<'_> {
     fn value(&mut self, value: &ir::Value) -> String {
         match value {
             ir::Value::Use(operand) => self.operand(operand),
-            _ => panic!("operations are not generated yet"),
+            ir::Value::Unary(op, operand) => self.unary(*op, operand),
+            ir::Value::Binary(op, lhs, rhs) => self.binary(*op, lhs, rhs),
+            ir::Value::Overflows(op, lhs, rhs) => self.overflows(*op, lhs, rhs),
+            ir::Value::Convert(..) => panic!("conversions are not generated yet"),
         }
     }
 }

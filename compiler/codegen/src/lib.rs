@@ -6,6 +6,7 @@
 //! that guard operations are already explicit in PIR (ADR-0038).
 
 mod function;
+mod ops;
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
@@ -44,6 +45,10 @@ pub fn emit(program: &ir::Program, triple: &str) -> String {
     }
     text.push('\n');
     text.push_str(&functions);
+    for helper in &module.helpers {
+        text.push_str(helper);
+        text.push('\n');
+    }
     let _ = write!(
         text,
         "\
@@ -104,6 +109,8 @@ pub(crate) struct Module {
     /// Declarations needed beyond the runtime interface: intrinsics, and
     /// what string equality uses.
     pub(crate) declarations: BTreeSet<String>,
+    /// The definitions of the internal helpers that the functions call.
+    pub(crate) helpers: BTreeSet<&'static str>,
 }
 
 impl Module {
