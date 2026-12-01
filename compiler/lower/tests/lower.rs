@@ -948,3 +948,162 @@ bb0:
 "#,
     );
 }
+
+#[test]
+fn break_and_continue_leave_or_repeat_the_innermost_loop() {
+    let text = "func nested() {
+    var i = 0
+    while i < 3 {
+        var j = 0
+        while true {
+            if j == 2 {
+                break
+            }
+            j += 1
+            continue
+        }
+        i += 1
+    }
+}
+
+func main() {
+    nested()
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 nested() -> () {
+    _0: i64
+    _1: bool
+    _2: i64
+    _3: bool
+    _4: bool
+    _5: i64
+    _6: bool
+    _7: i64
+bb0:
+    _0 = 0_i64
+    goto bb1
+bb1:
+    _1 = lt _0, 3_i64
+    branch _1, bb2, bb3
+bb2:
+    _2 = 0_i64
+    goto bb4
+bb3:
+    return
+bb4:
+    goto bb5
+bb5:
+    _3 = eq _2, 2_i64
+    branch _3, bb7, bb8
+bb6:
+    _6 = overflows add _0, 1_i64
+    branch _6, bb11, bb12
+bb7:
+    goto bb6
+bb8:
+    _4 = overflows add _2, 1_i64
+    branch _4, bb9, bb10
+bb9:
+    trap integer overflow at 9:15
+bb10:
+    _5 = add _2, 1_i64
+    _2 = _5
+    goto bb4
+bb11:
+    trap integer overflow at 12:11
+bb12:
+    _7 = add _0, 1_i64
+    _0 = _7
+    goto bb1
+}
+
+func f1 main() -> () {
+bb0:
+    call f0()
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn shadowing_bindings_get_their_own_locals_and_returning_branches_end_nothing() {
+    let text = "func pick(x: i64) -> i64 {
+    let y = x
+    if y > 0 {
+        let y = 1
+        return y
+    } else if y < 0 {
+        return -1
+    } else {
+        return 0
+    }
+}
+
+func main() {
+    let p = pick(-5)
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f1
+
+func f0 pick(_0: i64) -> i64 {
+    _1: i64
+    _2: bool
+    _3: i64
+    _4: bool
+bb0:
+    _1 = _0
+    _2 = gt _1, 0_i64
+    branch _2, bb1, bb2
+bb1:
+    _3 = 1_i64
+    return _3
+bb2:
+    _4 = lt _1, 0_i64
+    branch _4, bb3, bb4
+bb3:
+    return -1_i64
+bb4:
+    return 0_i64
+bb5:
+    unreachable
+}
+
+func f1 main() -> () {
+    _0: i64
+    _1: i64
+bb0:
+    _0 = call f0(-5_i64)
+    _1 = _0
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn code_after_a_return_goes_to_a_block_that_nothing_jumps_to() {
+    let text = "import std.io
+
+func early() {
+    return
+    io.println(1)
+}
+
+func main() {
+    early()
+}
+";
+    let program = lower(text).to_string();
+    assert!(
+        program
+            .contains("bb0:\n    return\nbb1:\n    print 1_i64\n    print newline\n    return\n}"),
+        "{program}"
+    );
+}
