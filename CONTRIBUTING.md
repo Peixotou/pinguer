@@ -36,13 +36,17 @@ Planned components and their future locations are listed in
 1. Fork the repository and create a branch from `main`.
 2. Follow [docs/BUILDING.md](docs/BUILDING.md) to set up the toolchain.
 3. Make focused changes with tests. Do not rewrite unrelated code.
-4. Run the checks; all of them must pass. CI runs the same commands, plus
-   `cargo build --workspace --all-targets --locked`, with
-   `RUSTFLAGS="-D warnings"`:
+4. Run the checks; all of them must pass. CI runs the same commands, with
+   `--all-targets` added to the build and `RUSTFLAGS="-D warnings"`. The
+   build comes first: it places the runtime library next to `pinguer`,
+   where the tests that build programs need it, and `cargo test` alone
+   does not. Those tests also need `clang` 16 or newer
+   ([BUILDING.md](docs/BUILDING.md)).
 
    ```sh
    cargo fmt --all --check
    cargo clippy --workspace --all-targets --locked -- -D warnings
+   cargo build --workspace --locked
    cargo test --workspace --locked
    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
    ```

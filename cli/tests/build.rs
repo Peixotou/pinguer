@@ -72,10 +72,28 @@ fn executable(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
+/// Checks that the runtime library is next to `pinguer`, where `cargo
+/// build --workspace` puts it and `cargo test` alone does not, so that a
+/// missing one is reported as such rather than as a failed build.
+fn require_runtime() {
+    let dir = Path::new(env!("CARGO_BIN_EXE_pinguer")).parent().unwrap();
+    let name = if cfg!(windows) {
+        "pinguer_runtime.lib"
+    } else {
+        "libpinguer_runtime.a"
+    };
+    assert!(
+        dir.join(name).is_file(),
+        "`{name}` is not in `{}`: run `cargo build --workspace` before `cargo test`",
+        dir.display()
+    );
+}
+
 const HELLO: &str = "import std.io\n\nfunc main() {\n    io.println(\"Hello, Pinguer!\")\n}\n";
 
 #[test]
 fn build_writes_an_executable_that_runs_the_program() {
+    require_runtime();
     let dir = TempDir::new("hello");
     dir.file("hello.pgr", HELLO);
     let output = pinguer(&dir.0, &["build", "hello.pgr"], &[]);
@@ -96,6 +114,7 @@ fn build_writes_an_executable_that_runs_the_program() {
 
 #[test]
 fn build_writes_where_o_says_and_replaces_an_existing_file() {
+    require_runtime();
     let dir = TempDir::new("output");
     dir.file("hello.pgr", HELLO);
     std::fs::create_dir(dir.0.join("out")).unwrap();
@@ -109,6 +128,7 @@ fn build_writes_where_o_says_and_replaces_an_existing_file() {
 
 #[test]
 fn run_runs_the_fibonacci_example() {
+    require_runtime();
     let dir = TempDir::new("fibonacci");
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/fibonacci.pgr");
     std::fs::copy(example, dir.0.join("fibonacci.pgr")).unwrap();
@@ -129,6 +149,7 @@ fn run_runs_the_fibonacci_example() {
 
 #[test]
 fn values_print_as_the_standard_library_specifies() {
+    require_runtime();
     let dir = TempDir::new("values");
     let program = "import std.io
 
@@ -196,6 +217,7 @@ no newline
 
 #[test]
 fn operations_on_values_known_only_at_run_time_follow_the_specification() {
+    require_runtime();
     let dir = TempDir::new("runtime");
     // The values pass through a loop, so that they are not all constants
     // in the source; `clang` may still fold them, with the same results.
@@ -260,6 +282,7 @@ func main() {{
 
 #[test]
 fn traps_report_their_kind_and_location_and_exit_with_101() {
+    require_runtime();
     let dir = TempDir::new("traps");
     let cases = [
         ("id(9223372036854775807) + 1", "+", "integer overflow"),
@@ -299,6 +322,7 @@ fn traps_report_their_kind_and_location_and_exit_with_101() {
 
 #[test]
 fn run_exits_with_the_status_of_the_program() {
+    require_runtime();
     let dir = TempDir::new("run-trap");
     dir.file("trap.pgr", &trap_program("10 / id(0)"));
     let output = pinguer(&dir.0, &["run", "trap.pgr"], &[]);

@@ -44,6 +44,7 @@
 Commands:
 
 ```sh
+cargo build --workspace --locked   # the runtime library, next to `pinguer`
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo fmt --all --check
