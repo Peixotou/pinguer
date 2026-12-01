@@ -29,6 +29,7 @@ time, and programs with type errors are rejected before code generation.
 | `u8`, `u16`, `u32`, `u64` | unsigned integers | 1, 2, 4, 8 bytes |
 | `int` | alias for `i64` | 8 bytes |
 | `f32`, `f64` | IEEE 754 binary32 and binary64 | 4, 8 bytes |
+| `float` | alias for `f64` | 8 bytes |
 | `char` | a Unicode scalar value (U+0000–U+D7FF, U+E000–U+10FFFF) | 4 bytes |
 | `string` | an immutable sequence of UTF-8 encoded text | see [ABI.md](ABI.md) |
 | `()`, `void` | the unit type, with the single value `()` | 0 bytes |
@@ -42,8 +43,9 @@ time, and programs with type errors are rejected before code generation.
   namespace, not a keyword; the value is still written `()`.
 * Pointer-sized integers (`isize`, `usize`) are a **Proposal**; they become
   necessary with arrays and indexing.
-* There is currently no `float` alias; floating-point code names its
-  precision. Adding `float` as an alias of `f64` is pending (C5, §12).
+* `float` is an alias for `f64` (C5, §12), as `int` is for `i64`: code
+  that depends on the precision names `f32` or `f64`. Messages name the
+  type `f64`.
 
 ### Strings
 
@@ -259,6 +261,7 @@ follow the usefulness-based approach used by Rust and OCaml. See
    (`-> ()` is valid but redundant); adding the name `void` does not change
    the meaning of any existing program.
 7. **C5 — `float`.** Should `float` be an alias of `f64`?
-   *Recommendation:* yes, for consistency with `int` = `i64`. The cost is that
+   *Adopted on 2026-12-01* (§2). The recommendation was: yes, for
+   consistency with `int` = `i64`. The cost is that
    code using `float` does not state its precision; `f32` remains available
    where precision matters. *Consequence:* a prelude name; no lexer change.
