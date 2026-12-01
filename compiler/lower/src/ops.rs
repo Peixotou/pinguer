@@ -51,8 +51,12 @@ impl Builder<'_> {
                 self.check_division(op, &left, &right, int, span);
                 self.assign(ir::Value::Binary(operation(op), left, right), ty)
             }
-            // Floating-point arithmetic never traps.
-            (B::Add | B::Sub | B::Mul | B::Div | B::Rem, _) => {
+            (B::Shl | B::Shr, ir::Ty::Int(int)) => {
+                self.check_shift(&right, int, span);
+                self.assign(ir::Value::Binary(operation(op), left, right), ty)
+            }
+            // Floating-point arithmetic and bitwise operators never trap.
+            (B::Add | B::Sub | B::Mul | B::Div | B::Rem | B::BitAnd | B::BitOr | B::BitXor, _) => {
                 self.assign(ir::Value::Binary(operation(op), left, right), ty)
             }
             _ => panic!("the operator `{}` is not lowered yet", op.as_str()),
@@ -101,6 +105,35 @@ impl Builder<'_> {
             );
             self.trap_if(overflows, ir::Trap::IntegerOverflow, span);
         }
+    }
+
+    /// The check of a shift amount, which must be at least 0 and smaller
+    /// than the width of the type (TYPE_SYSTEM.md §6.2). A constant amount
+    /// in range spares it.
+    fn check_shift(&mut self, amount: &ir::Operand, int: ir::IntTy, span: Span) {
+        let bits = i128::from(int.bits());
+        if integer(amount).is_some_and(|amount| (0..bits).contains(&amount)) {
+            return;
+        }
+        let int_const = |value| ir::Operand::Const(ir::Const::Int(value, int));
+        let negative = int.is_signed().then(|| {
+            self.assign(
+                ir::Value::Binary(ir::BinaryOp::Lt, amount.clone(), int_const(0)),
+                ir::Ty::Bool,
+            )
+        });
+        let too_large = self.assign(
+            ir::Value::Binary(ir::BinaryOp::Ge, amount.clone(), int_const(bits)),
+            ir::Ty::Bool,
+        );
+        let out_of_range = match negative {
+            Some(negative) => self.assign(
+                ir::Value::Binary(ir::BinaryOp::BitOr, negative, too_large),
+                ir::Ty::Bool,
+            ),
+            None => too_large,
+        };
+        self.trap_if(out_of_range, ir::Trap::ShiftOutOfRange, span);
     }
 }
 

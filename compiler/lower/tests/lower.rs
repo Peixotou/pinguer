@@ -474,3 +474,89 @@ func main() {
     );
     assert!(!program.contains("integer overflow"), "{program}");
 }
+
+#[test]
+fn shifts_check_their_amount_unless_it_is_a_constant_in_range() {
+    let text = "import std.io
+
+func shift(a: i16, n: i16) -> i16 {
+    return a << n
+}
+
+func mask(a: u32) -> u32 {
+    return (a >> 4) & 15 | 256 ^ a
+}
+
+func main() {
+    io.println(shift(1, 3))
+    io.println(mask(300))
+}
+";
+    assert_pir(
+        text,
+        r#"program "main.pgr", main f2
+
+func f0 shift(_0: i16, _1: i16) -> i16 {
+    _2: bool
+    _3: bool
+    _4: bool
+    _5: i16
+bb0:
+    _2 = lt _1, 0_i16
+    _3 = ge _1, 16_i16
+    _4 = or _2, _3
+    branch _4, bb1, bb2
+bb1:
+    trap shift amount out of range at 4:14
+bb2:
+    _5 = shl _0, _1
+    return _5
+}
+
+func f1 mask(_0: u32) -> u32 {
+    _1: u32
+    _2: u32
+    _3: u32
+    _4: u32
+bb0:
+    _1 = shr _0, 4_u32
+    _2 = and _1, 15_u32
+    _3 = xor 256_u32, _0
+    _4 = or _2, _3
+    return _4
+}
+
+func f2 main() -> () {
+    _0: i16
+    _1: u32
+bb0:
+    _0 = call f0(1_i16, 3_i16)
+    print _0
+    print newline
+    _1 = call f1(300_u32)
+    print _1
+    print newline
+    return
+}
+"#,
+    );
+}
+
+#[test]
+fn an_unsigned_shift_amount_cannot_be_negative() {
+    let text = "func down(a: u8, n: u8) -> u8 {
+    return a >> n
+}
+
+func main() {
+    let x = down(200, 9)
+}
+";
+    let program = lower(text).to_string();
+    assert!(program.contains("    _2 = ge _1, 8_u8\n"), "{program}");
+    assert!(
+        program.contains("    trap shift amount out of range at 2:14\n"),
+        "{program}"
+    );
+    assert!(!program.contains(" lt "), "{program}");
+}
