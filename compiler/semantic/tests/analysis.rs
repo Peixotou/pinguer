@@ -1507,7 +1507,7 @@ mod signatures {
     #[test]
     fn names_of_pending_and_planned_types_get_a_note() {
         let mut map = SourceMap::new();
-        let text = "func f(a: void, b: float, c: i128) {\n}\nfunc main() {\n}";
+        let text = "func f(b: float, c: i128) {\n}\nfunc main() {\n}";
         let file = map.add("t.pgr", text).unwrap();
         let mut diagnostics = Diagnostics::new();
         let tokens = pinguer_lexer::tokenize(file, text, &mut diagnostics);
@@ -1517,7 +1517,6 @@ mod signatures {
         assert_eq!(
             notes,
             [
-                "the unit type is written `()`",
                 "the floating-point types are `f32` and `f64`",
                 "this type is planned for a later version"
             ]
@@ -2874,5 +2873,35 @@ mod loops {
         assert!(codes(text).is_empty(), "{:?}", codes(text));
         let text = "func f() -> int {\n    while true {\n    }\n    let x = 1\n}";
         assert!(codes(text).is_empty(), "{:?}", codes(text));
+    }
+}
+
+mod type_names {
+    use super::*;
+    use pinguer_semantic::Type;
+
+    #[test]
+    fn void_is_a_name_of_the_unit_type() {
+        let checked = check(
+            "func f() -> void {\n    return\n}\nfunc g() -> () {\n    return f()\n}\nfunc h() -> void {\n    return g()\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        for name in ["f", "g", "h"] {
+            assert_eq!(checked.type_of_symbol(name), Type::Unit, "{name}");
+        }
+        // A `void` function needs no `return`, and returns no value.
+        let checked = check("func f() -> void {\n}\nfunc g() -> void {\n    return 1\n}");
+        assert_eq!(checked.codes, ["P4001"]);
+        assert_eq!(checked.messages, ["expected `()`, found `i64`"]);
+        // A value of type `void` cannot be printed.
+        let checked =
+            check("import std.io\nfunc f() -> void {\n}\nfunc main() {\n    io.println(f())\n}");
+        assert_eq!(checked.codes, ["P4010"]);
+    }
+
+    #[test]
+    fn void_is_not_a_value_name() {
+        let checked = check("func main() {\n    let x = void\n}");
+        assert_eq!(checked.codes, ["P3004"]);
     }
 }

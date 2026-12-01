@@ -60,6 +60,8 @@ impl Type {
             "f64" => Type::F64,
             "char" => Type::Char,
             "string" => Type::String,
+            // A second name of `()` (C4, TYPE_SYSTEM.md §2).
+            "void" => Type::Unit,
             _ => return None,
         })
     }
@@ -162,10 +164,10 @@ mod tests {
 
     #[test]
     fn planned_and_rejected_names_are_not_types() {
-        // C4 and C5 are pending; `i128`, `u128` and `byte` are planned for
-        // v0.2; `isize` and `usize` are a proposal.
+        // C5 is pending; `i128`, `u128` and `byte` are planned for v0.2;
+        // `isize` and `usize` are a proposal.
         for name in [
-            "void", "float", "i128", "u128", "byte", "isize", "usize", "Int", "str",
+            "float", "i128", "u128", "byte", "isize", "usize", "Int", "str", "Void",
         ] {
             assert_eq!(Type::from_name(name), None, "{name}");
         }

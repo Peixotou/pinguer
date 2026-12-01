@@ -50,7 +50,6 @@ impl Analyzer<'_> {
             .with_code(codes::UNKNOWN_TYPE)
             .with_primary(name.span, "not a type");
         let note = match &*name.name {
-            "void" => Some("the unit type is written `()`"),
             "float" => Some("the floating-point types are `f32` and `f64`"),
             "i128" | "u128" | "byte" => Some("this type is planned for a later version"),
             _ => None,
