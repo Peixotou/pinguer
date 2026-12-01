@@ -151,7 +151,8 @@ computes the remainder of truncated division, with the sign of the dividend
 * `==` and `!=` are defined for two operands of the same type among `bool`,
   integer, floating-point, `char` and `string`.
 * `<`, `<=`, `>`, `>=` are defined for two operands of the same integer,
-  floating-point or `char` type. `char` compares scalar values.
+  floating-point or `char` type. `char` compares scalar values. They are not
+  defined for `string` in v0.1 (§12, question 3).
 * Floating-point comparison follows IEEE 754: NaN is unequal to every value,
   including itself, and every ordered comparison with NaN is `false`.
 * Comparison produces `bool`.
@@ -247,7 +248,9 @@ follow the usefulness-based approach used by Rust and OCaml. See
 2. Should integer literals without context default to `int` everywhere, or
    should ambiguity be an error in some positions?
 3. Should `string` ordering (`<`) be defined, and if so by bytes or by scalar
-   values? (For UTF-8 these orders coincide.)
+   values? (For UTF-8 these orders coincide.) *Decided for v0.1 on
+   2026-12-01:* it is not defined (§6.3); the question remains open for
+   later versions.
 4. Naming and spelling of the never type.
 5. Whether to add implicit widening for literals only (already covered) or
    also for values in specific safe cases (currently: no).
