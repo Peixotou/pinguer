@@ -289,6 +289,176 @@ pub enum Value {
     Convert(Operand, Ty),
 }
 
+/// An instruction of a block.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Inst {
+    /// Assigns a value to a local of its type.
+    Assign(Local, Value),
+    /// Calls a function with arguments of its parameter types, and assigns
+    /// its result to `dest` if given.
+    Call {
+        /// The local that receives the result.
+        dest: Option<Local>,
+        /// The function.
+        func: FuncId,
+        /// The arguments, already evaluated from left to right.
+        args: Vec<Operand>,
+    },
+    /// Writes the representation of a value of any type but `()` to
+    /// standard output (STANDARD_LIBRARY.md §2).
+    Print(Operand),
+    /// Writes a line feed to standard output.
+    PrintNewline,
+}
+
+/// A kind of trap (ERROR_HANDLING.md §2), numbered as in the runtime
+/// interface (ABI.md §5.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Trap {
+    /// An arithmetic result or negation out of range, or the signed
+    /// minimum divided by −1.
+    IntegerOverflow = 1,
+    /// An integer division by zero.
+    DivisionByZero = 2,
+    /// An integer remainder by zero.
+    RemainderByZero = 3,
+    /// A shift amount negative or not smaller than the width.
+    ShiftOutOfRange = 4,
+    /// A conversion of a value the target type cannot represent.
+    ConversionOutOfRange = 5,
+}
+
+impl Trap {
+    /// The code of the kind in the runtime interface.
+    #[must_use]
+    pub fn code(self) -> u32 {
+        self as u32
+    }
+
+    /// The name of the kind, as the runtime reports it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Trap::IntegerOverflow => "integer overflow",
+            Trap::DivisionByZero => "division by zero",
+            Trap::RemainderByZero => "remainder by zero",
+            Trap::ShiftOutOfRange => "shift amount out of range",
+            Trap::ConversionOutOfRange => "conversion out of range",
+        }
+    }
+}
+
+/// A position in the source file of the program, counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Location {
+    /// The line.
+    pub line: u32,
+    /// The column, in Unicode scalar values.
+    pub column: u32,
+}
+
+/// How a block ends.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Terminator {
+    /// Continues with another block.
+    Goto(BlockId),
+    /// Continues with `then` if `cond`, a `bool`, is true, and with
+    /// `otherwise` if not.
+    Branch {
+        /// The condition.
+        cond: Operand,
+        /// The block when it is true.
+        then: BlockId,
+        /// The block when it is false.
+        otherwise: BlockId,
+    },
+    /// Returns from the function, with a value unless it returns `()`.
+    Return(Option<Operand>),
+    /// Reports a trap at the location of the operation, and ends the
+    /// program.
+    Trap(Trap, Location),
+    /// Cannot be reached.
+    Unreachable,
+}
+
+/// A basic block: instructions, then a terminator.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// The instructions, in the order of execution.
+    pub insts: Vec<Inst>,
+    /// How the block ends.
+    pub terminator: Terminator,
+}
+
+/// A function.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Function {
+    /// The name in the source.
+    pub name: Box<str>,
+    /// The number of parameters, which are the first locals.
+    pub params: u32,
+    /// The return type.
+    pub ret: Ty,
+    /// The type of each local; none is `()`.
+    pub locals: Vec<Ty>,
+    /// The blocks; the first is the entry.
+    pub blocks: Vec<Block>,
+}
+
+impl Function {
+    /// The type of a local, `None` if there is no such local.
+    #[must_use]
+    pub fn local_ty(&self, local: Local) -> Option<Ty> {
+        self.locals.get(local.0 as usize).copied()
+    }
+
+    /// The types of the parameters.
+    #[must_use]
+    pub fn param_tys(&self) -> &[Ty] {
+        self.locals.get(..self.params as usize).unwrap_or_default()
+    }
+
+    /// The type of an operand, `None` for an unknown local.
+    #[must_use]
+    pub fn operand_ty(&self, operand: &Operand) -> Option<Ty> {
+        match operand {
+            Operand::Local(local) => self.local_ty(*local),
+            Operand::Const(value) => Some(value.ty()),
+        }
+    }
+
+    /// The type of a value, `None` if an operand is an unknown local.
+    #[must_use]
+    pub fn value_ty(&self, value: &Value) -> Option<Ty> {
+        match value {
+            Value::Use(operand) | Value::Unary(_, operand) => self.operand_ty(operand),
+            Value::Binary(op, _, _) if op.is_comparison() => Some(Ty::Bool),
+            Value::Binary(_, lhs, _) => self.operand_ty(lhs),
+            Value::Overflows(..) => Some(Ty::Bool),
+            Value::Convert(_, ty) => Some(*ty),
+        }
+    }
+}
+
+/// A program: its functions and its entry point.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Program {
+    /// The name of the source file, for the locations of traps.
+    pub file: Box<str>,
+    /// The functions.
+    pub functions: Vec<Function>,
+    /// The function `main`.
+    pub main: FuncId,
+}
+
+impl Program {
+    /// The function `id`, if there is one.
+    #[must_use]
+    pub fn function(&self, id: FuncId) -> Option<&Function> {
+        self.functions.get(id.0 as usize)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,6 +492,46 @@ mod tests {
         assert_eq!(Const::Unit.ty(), Ty::Unit);
         assert_eq!(Ty::Int(IntTy::I64).to_string(), "i64");
         assert_eq!(Ty::Unit.to_string(), "()");
+    }
+
+    #[test]
+    fn trap_kinds_have_the_codes_and_names_of_the_runtime() {
+        let traps = [
+            Trap::IntegerOverflow,
+            Trap::DivisionByZero,
+            Trap::RemainderByZero,
+            Trap::ShiftOutOfRange,
+            Trap::ConversionOutOfRange,
+        ];
+        let codes: Vec<u32> = traps.iter().map(|t| t.code()).collect();
+        assert_eq!(codes, [1, 2, 3, 4, 5]);
+        assert_eq!(Trap::ShiftOutOfRange.name(), "shift amount out of range");
+    }
+
+    #[test]
+    fn functions_give_the_types_of_operands_and_values() {
+        let function = Function {
+            name: "f".into(),
+            params: 1,
+            ret: Ty::Int(IntTy::I32),
+            locals: vec![Ty::Int(IntTy::I32), Ty::F64],
+            blocks: Vec::new(),
+        };
+        assert_eq!(function.param_tys(), [Ty::Int(IntTy::I32)]);
+        let a = Operand::Local(Local(0));
+        let x = Operand::Local(Local(1));
+        assert_eq!(function.operand_ty(&a), Some(Ty::Int(IntTy::I32)));
+        assert_eq!(function.operand_ty(&Operand::Local(Local(2))), None);
+        let sum = Value::Binary(BinaryOp::Add, a.clone(), a.clone());
+        assert_eq!(function.value_ty(&sum), Some(Ty::Int(IntTy::I32)));
+        let less = Value::Binary(BinaryOp::Lt, x.clone(), x.clone());
+        assert_eq!(function.value_ty(&less), Some(Ty::Bool));
+        let overflows = Value::Overflows(CheckedOp::Mul, a.clone(), a);
+        assert_eq!(function.value_ty(&overflows), Some(Ty::Bool));
+        assert_eq!(
+            function.value_ty(&Value::Convert(x, Ty::F32)),
+            Some(Ty::F32)
+        );
     }
 
     #[test]
