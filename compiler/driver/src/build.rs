@@ -25,7 +25,7 @@ impl TempDir {
     ///
     /// # Errors
     ///
-    /// Returns the diagnostic of the failure (P6008).
+    /// Returns the diagnostic of the failure (P6007).
     pub fn new() -> Result<TempDir, Diagnostic> {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let base = std::env::temp_dir();
@@ -185,7 +185,9 @@ pub fn clang_args(target: Target, module: &Path, runtime: &Path, output: &Path) 
 /// # Errors
 ///
 /// Returns the diagnostic of the failure: P6003 if `clang` could not be
-/// started, P6005 if it failed, P6008 if a file could not be written.
+/// started, P6005 if it failed, including when the linker cannot write
+/// the executable, and P6007 if the temporary directory or the module could
+/// not be written or the executable could not be renamed over `output`.
 pub fn build(
     program: Program<'_>,
     map: &SourceMap,

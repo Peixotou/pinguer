@@ -237,7 +237,8 @@ define_codes! {
     /// The search for `clang` found no usable one.
     NO_CLANG = 6002, "no usable `clang` was found";
     /// The `clang` named on the command line or by `PINGUER_CLANG` could
-    /// not be started.
+    /// not be started, or the `clang` that was chosen could not be started
+    /// to build the program.
     CLANG_NOT_STARTED = 6003, "`clang` could not be started";
     /// The `clang` named on the command line or by `PINGUER_CLANG` has an
     /// unsupported or unrecognized version.
