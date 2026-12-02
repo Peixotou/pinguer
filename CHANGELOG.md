@@ -87,6 +87,32 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   of traps; write errors on standard output.
 - Phase 04 is divided into 04A (runtime and driver) and 04B (PIR, code
   generation, `build` and `run`).
+- PIR (ADR-0038) in `pinguer_ir`: typed functions of basic blocks with
+  explicit locals, checks before every operation that can trap and trap
+  terminators with their location; its text and its validation.
+- `pinguer_lower`, which lowers a checked program to PIR: constants
+  replaced by their values, `()` values without locals, short-circuit
+  operators as branches, and checks of overflow, division and remainder,
+  shift amounts and conversions, located at the operation.
+- `pinguer_codegen` (ADR-0039), which turns PIR into the text of an LLVM
+  IR module: internal functions over allocas, a C `main` around the
+  runtime, overflow intrinsics, conversions, a string equality helper and
+  the calls of the runtime interface.
+- Building executables: the driver finds `clang` as ADR-0026, now
+  accepted, specifies (`--clang`, `PINGUER_CLANG`, `PATH`, the platforms'
+  defaults; clang 16 or Apple clang 15 or newer), and links the program
+  with the runtime library and the native libraries it needs, in a
+  private temporary directory, replacing the output only on success.
+- `pinguer build <file> [-o <path>]` and `pinguer run <file>`, which exits
+  with the program's status; exit status 4 when a program without errors
+  cannot be built; `pinguer debug pir` and `pinguer debug llvm`.
+  Diagnostics `P6001`–`P6009`.
+- Compile-and-run tests: programs built with the real `clang` and run on
+  Windows, Linux and macOS in CI, checking their output, every kind of
+  trap with its location and status 101, and the build errors; PIR
+  snapshots of the examples.
+- Every v0.1 trap carries the location of its operation
+  (ERROR_HANDLING.md §2).
 
 ### Fixed
 
