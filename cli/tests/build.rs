@@ -179,6 +179,14 @@ func main() {
     io.println(\"ab\" != \"ab\")
     io.println(\"\" == \"\")
     io.println(true && !false)
+    io.println(-0.5 as u8)
+    io.println(255.9 as u8)
+    io.println('\\u{7F}' as i8)
+    io.println(-1 << 63)
+    io.println(5 % -3)
+    io.println(-5 % 3)
+    io.println(-7.5 % 2.0)
+    io.println(16777217.0 as f32)
     io.print(\"no newline\")
     io.println(\"\")
 }
@@ -210,6 +218,14 @@ true
 false
 true
 true
+0
+255
+127
+-9223372036854775808
+2
+-2
+-1.5
+16777216.0
 no newline
 ";
     assert_eq!(text(&output.stdout), expected);
@@ -276,6 +292,10 @@ func main() {{
     io.print(\"before\")
     io.println({expr})
 }}
+
+func cid(c: char) -> char {{
+    return c
+}}
 "
     )
 }
@@ -296,6 +316,16 @@ fn traps_report_their_kind_and_location_and_exit_with_101() {
             "(",
             "conversion out of range",
         ),
+        (
+            "(-9223372036854775807 - 1) % id(-1)",
+            "%",
+            "integer overflow",
+        ),
+        ("1 << id(-1)", "<<", "shift amount out of range"),
+        ("(id(0) as u8) - 1", "-", "integer overflow"),
+        ("(fid(256.0) as f32) as u8", "(", "conversion out of range"),
+        (r"cid('\u{100}') as u8", "cid", "conversion out of range"),
+        ("id(-1) as u64", "id", "conversion out of range"),
     ];
     for (index, (expr, at, kind)) in cases.into_iter().enumerate() {
         let name = format!("trap{index}");
