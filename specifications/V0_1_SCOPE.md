@@ -17,19 +17,19 @@ fully specified, fully implemented and thoroughly tested.
 | Parsing to an AST with error recovery | [GRAMMAR.ebnf](GRAMMAR.ebnf) | **Implemented** |
 | Name resolution | [LANGUAGE_SPECIFICATION.md §5](LANGUAGE_SPECIFICATION.md#5-declarations-and-bindings-normative-v01) | **Implemented** |
 | Static type checking with local inference | [TYPE_SYSTEM.md](TYPE_SYSTEM.md) | **Implemented** |
-| Primitive types: `bool`, `i8`–`i64`, `u8`–`u64`, `int`, `f32`, `f64`, `char`, `string`, `()` | [TYPE_SYSTEM.md](TYPE_SYSTEM.md) | **Front end implemented** (checked by `pinguer check`; no code generation yet) |
-| `let`, `var`, `const` | [LANGUAGE_SPECIFICATION.md §5](LANGUAGE_SPECIFICATION.md#5-declarations-and-bindings-normative-v01) | **Front end implemented** (checked by `pinguer check`; no code generation yet); constants are evaluated |
-| Functions, calls, recursion | [LANGUAGE_SPECIFICATION.md §6](LANGUAGE_SPECIFICATION.md#6-functions-normative-v01) | **Front end implemented** (checked by `pinguer check`; no code generation yet) |
-| Arithmetic, bitwise, comparison and logical expressions | [TYPE_SYSTEM.md §6](TYPE_SYSTEM.md#6-operators) | **Front end implemented** (checked by `pinguer check`; no code generation yet); evaluated in constant expressions |
-| Checked conversions with `as` | [TYPE_SYSTEM.md §7](TYPE_SYSTEM.md#7-conversions) | **Front end implemented** (checked by `pinguer check`; no code generation yet); evaluated in constant expressions |
-| `if` / `else`, `while`, `break`, `continue`, `return` | [LANGUAGE_SPECIFICATION.md §7](LANGUAGE_SPECIFICATION.md#7-control-flow-normative-v01) | **Front end implemented** (checked by `pinguer check`; no code generation yet), including missing returns and loop control |
-| Immutable string literals, string equality | [TYPE_SYSTEM.md](TYPE_SYSTEM.md#strings) | **Front end implemented** (checked by `pinguer check`; no code generation yet) |
-| Traps for overflow, division by zero, invalid conversions | [ERROR_HANDLING.md](ERROR_HANDLING.md#2-traps-normative-v01) | Detected at compile time in constant expressions, and in function bodies where certain to execute ([ADR-0033](../docs/adr/0033-constant-evaluation.md)); reported and terminated by the runtime ([ADR-0036](../docs/adr/0036-runtime-architecture.md)); the run-time checks need code generation |
-| `import std.io`; `io.print`, `io.println` | [STANDARD_LIBRARY.md](STANDARD_LIBRARY.md) | **Front end and runtime implemented** (checked by `pinguer check`; output, formatting and write errors in the runtime; no code generation yet) |
-| Typed intermediate representation (PIR) | [COMPILATION_MODEL.md](COMPILATION_MODEL.md) | Not started |
-| Native executables through LLVM | [COMPILATION_MODEL.md](COMPILATION_MODEL.md) | Not started (toolchain path validated, see ADR-0003) |
-| CLI: `version`, `help`, `check`, `build`, `run` | [docs/architecture/CLI.md](../docs/architecture/CLI.md) | `version`, `help`, `check`, `debug tokens` and `debug ast` implemented |
-| Automated tests and cross-platform CI | [docs/architecture/TESTING_STRATEGY.md](../docs/architecture/TESTING_STRATEGY.md) | Implemented for existing components |
+| Primitive types: `bool`, `i8`–`i64`, `u8`–`u64`, `int`, `f32`, `f64`, `char`, `string`, `()` | [TYPE_SYSTEM.md](TYPE_SYSTEM.md) | **Implemented** |
+| `let`, `var`, `const` | [LANGUAGE_SPECIFICATION.md §5](LANGUAGE_SPECIFICATION.md#5-declarations-and-bindings-normative-v01) | **Implemented**; constants are evaluated at compile time and replaced by their values |
+| Functions, calls, recursion | [LANGUAGE_SPECIFICATION.md §6](LANGUAGE_SPECIFICATION.md#6-functions-normative-v01) | **Implemented** |
+| Arithmetic, bitwise, comparison and logical expressions | [TYPE_SYSTEM.md §6](TYPE_SYSTEM.md#6-operators) | **Implemented**; also evaluated in constant expressions |
+| Checked conversions with `as` | [TYPE_SYSTEM.md §7](TYPE_SYSTEM.md#7-conversions) | **Implemented**; also evaluated in constant expressions |
+| `if` / `else`, `while`, `break`, `continue`, `return` | [LANGUAGE_SPECIFICATION.md §7](LANGUAGE_SPECIFICATION.md#7-control-flow-normative-v01) | **Implemented**, including the checks of missing returns and loop control |
+| Immutable string literals, string equality | [TYPE_SYSTEM.md](TYPE_SYSTEM.md#strings) | **Implemented** |
+| Traps for overflow, division by zero, invalid conversions | [ERROR_HANDLING.md](ERROR_HANDLING.md#2-traps-normative-v01) | **Implemented**: detected at compile time in constant expressions, and in function bodies where certain to execute ([ADR-0033](../docs/adr/0033-constant-evaluation.md)); checked before every operation in compiled programs ([ADR-0038](../docs/adr/0038-pir.md)) and reported with their location by the runtime ([ADR-0036](../docs/adr/0036-runtime-architecture.md)) |
+| `import std.io`; `io.print`, `io.println` | [STANDARD_LIBRARY.md](STANDARD_LIBRARY.md) | **Implemented** (output, formatting and write errors in the runtime) |
+| Typed intermediate representation (PIR) | [COMPILATION_MODEL.md](COMPILATION_MODEL.md) | **Implemented** ([ADR-0038](../docs/adr/0038-pir.md)) |
+| Native executables through LLVM | [COMPILATION_MODEL.md](COMPILATION_MODEL.md) | **Implemented** through textual LLVM IR and `clang` ([ADR-0039](../docs/adr/0039-code-generation.md), [ADR-0026](../docs/adr/0026-locating-and-invoking-clang.md)); programs are built and run in CI on x86-64 Linux, x86-64 Windows and ARM64 macOS |
+| CLI: `version`, `help`, `check`, `build`, `run` | [docs/architecture/CLI.md](../docs/architecture/CLI.md) | **Implemented**, with the `debug` commands `tokens`, `ast`, `pir` and `llvm` |
+| Automated tests and cross-platform CI | [docs/architecture/TESTING_STRATEGY.md](../docs/architecture/TESTING_STRATEGY.md) | **Implemented**, including programs compiled and run on Windows, Linux and macOS |
 | Build documentation | [docs/BUILDING.md](../docs/BUILDING.md) | Implemented |
 
 ## 2. Explicitly out of scope for v0.1
