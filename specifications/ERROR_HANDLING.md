@@ -8,8 +8,11 @@ Implementation: traps whose operands are constants are detected at compile
 time where they are certain to happen
 ([ADR-0033](../docs/adr/0033-constant-evaluation.md)); the runtime reports
 traps and terminates the process as section 2 specifies
-([ADR-0036](../docs/adr/0036-runtime-architecture.md)); the run-time checks
-need code generation, and error values are not started.
+([ADR-0036](../docs/adr/0036-runtime-architecture.md)); compiled programs
+check every trapping condition before its operation and report the trap
+with its location ([ADR-0038](../docs/adr/0038-pir.md),
+[ADR-0039](../docs/adr/0039-code-generation.md)). Error values are not
+started.
 
 Pinguer distinguishes two kinds of failure:
 
@@ -170,8 +173,13 @@ must not optimize on the assumption that a trapping condition cannot occur
 in a way that changes observable behaviour before the trap.
 
 Exit status 101 is the status of Rust's panics and does not collide with
-the statuses above 128 that shells report for signals. Which operations
-carry their location is decided with code generation (Phase 04B).
+the statuses above 128 that shells report for signals.
+
+Every v0.1 trap carries its location, which is that of the trapping
+operation: the operator of a binary operation, compound assignment
+(`+=`) or negation, and the start of an `as` conversion. The file is
+named as it was given to the compiler, and lines and columns count from
+1, columns in characters.
 
 **Unresolved:** whether stack traces are printed in debug builds.
 
