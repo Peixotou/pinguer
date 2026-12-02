@@ -6,8 +6,10 @@ v0.1 compiler must be internally consistent); it may change in any release.
 Sections 2–4 are **Proposals**, except the entry point in section 2;
 section 5 specifies the runtime interface of v0.1 under the same terms as
 section 1.
-Implementation: the runtime library (`runtime/`) implements section 5;
-code generation is not started.
+Implementation: the runtime library (`runtime/`) implements section 5,
+and code generation ([ADR-0039](../docs/adr/0039-code-generation.md))
+implements section 1, the entry point of section 2 and the calls of
+section 5.
 
 ## 1. v0.1 data representation
 

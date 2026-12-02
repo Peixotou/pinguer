@@ -3,9 +3,10 @@
 Status: sections 1–4 are **Normative (v0.1)** for observable behaviour;
 implementation choices are recorded in ADRs and may change without changing
 the language. Sections 5–6 are **Proposals**.
-Implementation: source loading, spans, diagnostics, lexing, parsing,
-semantic analysis, the driver of the front end and the runtime library
-exist; PIR, code generation and linking are not started.
+Implementation: every stage of section 3 exists, and `pinguer build`
+produces native executables for the platform the compiler runs on. CI
+builds and runs programs on x86-64 Linux, x86-64 Windows and ARM64 macOS;
+the other three targets are not tested.
 
 ## 1. Overview
 
@@ -40,10 +41,10 @@ AST
   │                       constants, control flow (returns, loops)
   ▼
 typed AST (AST + side tables)
-  │  PIR lowering         typed control-flow graph              [not started]
+  │  pinguer_lower        typed control-flow graph              [implemented]
   ▼
 PIR
-  │  LLVM codegen         textual LLVM IR                       [not started]
+  │  pinguer_codegen      textual LLVM IR                       [implemented]
   ▼
 .ll file
   │  clang                optimization, object code, linking    [external]

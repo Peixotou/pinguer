@@ -29,19 +29,21 @@ reasoning behind the structure is in the [ADRs](../adr/README.md).
                           ▼
                           ▼  pinguer_driver: Program, only without errors [implemented]
                 ┌────────────────────┐
-                │ PIR lowering       │ typed CFG per function                [planned: compiler/ir]
+                │ pinguer_lower      │ PIR (pinguer_ir): typed CFG per       [implemented]
+                │                    │ function, explicit checks and traps
                 └─────────┬──────────┘
                           ▼
                 ┌────────────────────┐
-                │ LLVM codegen       │ textual LLVM IR (.ll)                 [planned: compiler/codegen]
+                │ pinguer_codegen    │ textual LLVM IR (.ll)                 [implemented]
                 └─────────┬──────────┘
                           ▼
                      clang (external): optimize, assemble, link → executable
                           ▲
-                     pinguer_runtime: static library linked into it        [implemented; linking planned]
+                     pinguer_runtime: static library linked into it        [implemented]
 
  Every stage reports to pinguer_diagnostics (Diagnostic, Diagnostics, renderers) [implemented]
- pinguer_driver runs the front-end stages in order for the CLI             [implemented]
+ pinguer_driver runs the stages in order, finds clang and the runtime,    [implemented]
+ and builds executables for the CLI
 ```
 
 Stages of a conventional multi-IR compiler pipeline that are **not** separate
@@ -69,9 +71,12 @@ Existing crates:
 | `compiler/ast` | `pinguer_ast` | Implemented: syntax tree, node IDs, text rendering ([ADR-0028](../adr/0028-ast-representation.md)) | source |
 | `compiler/parser` | `pinguer_parser` | Implemented: tokens to AST, recovery and limits ([ADR-0027](../adr/0027-parser-architecture.md) to [ADR-0030](../adr/0030-parser-resource-limits.md)) | source, diagnostics, lexer, ast |
 | `compiler/semantic` | `pinguer_semantic` | Implemented: name resolution, type checking, constant evaluation and control-flow checks, recorded in symbols and side tables keyed by node IDs ([ADR-0031](../adr/0031-semantic-analysis-architecture.md) to [ADR-0035](../adr/0035-control-flow-analysis.md)) | source, diagnostics, ast |
-| `compiler/driver` | `pinguer_driver` | Implemented: the front-end pipeline, the checked `Program`, targets and artifact paths ([ADR-0037](../adr/0037-compiler-driver.md)) | source, diagnostics, lexer, ast, parser, semantic |
+| `compiler/ir` | `pinguer_ir` | Implemented: PIR, its text and its validation ([ADR-0038](../adr/0038-pir.md)) | — |
+| `compiler/lower` | `pinguer_lower` | Implemented: lowering of a checked program to PIR, with a check before every operation that can trap ([ADR-0038](../adr/0038-pir.md)) | source, ast, semantic, ir |
+| `compiler/codegen` | `pinguer_codegen` | Implemented: PIR to the text of an LLVM IR module ([ADR-0039](../adr/0039-code-generation.md)) | ir |
+| `compiler/driver` | `pinguer_driver` | Implemented: the pipeline, the checked `Program`, targets and artifact paths ([ADR-0037](../adr/0037-compiler-driver.md)), finding `clang` ([ADR-0026](../adr/0026-locating-and-invoking-clang.md)) and the runtime library, and building executables | source, diagnostics, lexer, ast, parser, semantic, ir, lower, codegen |
 | `runtime` | `pinguer_runtime` | Implemented: the C interface of ABI.md §5, output buffering, number formatting, trap and write-error reports, termination; built as a static library ([ADR-0036](../adr/0036-runtime-architecture.md)) | — |
-| `cli` | `pinguer_cli` (binary `pinguer`) | Partially implemented | driver and the front-end stages |
+| `cli` | `pinguer_cli` (binary `pinguer`) | Implemented for v0.1: `check`, `build`, `run` and the `debug` commands; the other planned commands report that they are unavailable | driver and the front-end stages |
 
 Planned components. A directory is created together with its first real code
 ([ADR-0023](../adr/0023-no-placeholder-directories.md)); the
@@ -79,18 +84,18 @@ names below are the intended locations, not existing directories.
 
 | Directory | Phase | Role | Depends on |
 |---|---|---|---|
-| `compiler/ir` | 04B | PIR: typed, target-independent control-flow graph ([ADR-0004](../adr/0004-intermediate-representations.md)) | semantic |
-| `compiler/codegen` | 04B | PIR to textual LLVM IR, driving `clang` ([ADR-0003](../adr/0003-llvm-via-textual-ir-and-clang.md)) | ir |
 | `stdlib` | After v0.1 | Standard library code beyond the compiler's intrinsics; v0.1's `std.io` is `print` and `println`, intrinsics backed by the runtime ([STANDARD_LIBRARY.md](../../specifications/STANDARD_LIBRARY.md)) | — |
 
 A PIR optimizer is deferred: v0.1 relies on LLVM's optimization pipeline.
 
 The **driver** runs the front end for the CLI and gives later stages a
-`Program` only when no stage reported an error. The build options, the
-location of `clang` and of the runtime library, and temporary files are
-added with `pinguer build`, their first user (ADR-0037). The runtime
-depends on no compiler crate, and no compiler crate depends on it; only
-the driver's tests use it, to compare it with constant evaluation.
+`Program` only when no stage reported an error; the `Program` lowers itself
+to PIR and generates LLVM IR. The driver finds `clang` and the runtime
+library and builds executables in a private temporary directory
+([CLI.md §5](CLI.md#5-building-executables)). The runtime depends on no
+compiler crate, and no compiler crate depends on it: it is linked into
+programs, and only the driver's tests use it as a library, to compare it
+with constant evaluation.
 
 ## 3. Cross-cutting design rules
 
