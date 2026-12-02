@@ -1,18 +1,25 @@
 # Examples
 
-Pinguer 0.1.0-dev cannot compile programs yet. These files show the v0.1
-language described in the [specification](../specifications/LANGUAGE_SPECIFICATION.md);
-they can be checked for errors, and inspected with the lexer and the parser:
+These files show the v0.1 language described in the
+[specification](../specifications/LANGUAGE_SPECIFICATION.md). After
+`cargo build --workspace`, and with `clang` 16 or newer
+([BUILDING.md](../docs/BUILDING.md)), they can be run, built, checked for
+errors and inspected at every stage of the compiler:
 
 ```sh
+cargo run -p pinguer_cli -- run examples/fibonacci.pgr
+cargo run -p pinguer_cli -- build examples/hello.pgr
 cargo run -p pinguer_cli -- check examples/hello.pgr
 cargo run -p pinguer_cli -- debug tokens examples/hello.pgr
 cargo run -p pinguer_cli -- debug ast examples/hello.pgr
+cargo run -p pinguer_cli -- debug pir examples/hello.pgr
+cargo run -p pinguer_cli -- debug llvm examples/hello.pgr
 ```
 
-Their syntax trees are checked by the snapshot tests in
-`compiler/parser/tests/examples.rs`, and `cli/tests/cli.rs` checks that
-`pinguer check` accepts them.
+Their syntax trees and their PIR are checked by the snapshot tests in
+`compiler/parser/tests/examples.rs` and `compiler/lower/tests/examples.rs`;
+`cli/tests/cli.rs` checks that `pinguer check` accepts them, and
+`cli/tests/build.rs` runs the Fibonacci example and checks its output.
 
 | File | Shows |
 |---|---|
