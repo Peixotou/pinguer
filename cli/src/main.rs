@@ -779,4 +779,30 @@ mod tests {
         );
         assert!(diagnostic.notes.iter().any(|note| note.contains("macOS")));
     }
+
+    /// A program that `run` built but cannot start: CI's platforms start
+    /// them, so the diagnostic is checked here, with and without the note
+    /// of application control, which only Windows gives.
+    #[test]
+    fn a_program_that_cannot_be_started_is_reported() {
+        let path = Path::new("dir").join("hello");
+        let missing = program_not_started(&path, &io::Error::from(io::ErrorKind::NotFound));
+        assert_eq!(missing.code, Some(codes::PROGRAM_NOT_STARTED));
+        assert_eq!(
+            missing.code.map(|code| code.to_string()).as_deref(),
+            Some("P6009")
+        );
+        assert_eq!(
+            missing.message,
+            format!("the program `{}` could not be started", path.display())
+        );
+        assert_eq!(missing.notes.len(), 1);
+        assert!(missing.notes[0].starts_with("the operating system reported: "));
+        let blocked = program_not_started(&path, &io::Error::from_raw_os_error(4551));
+        let note = blocked
+            .notes
+            .iter()
+            .any(|note| note.contains("Smart App Control"));
+        assert_eq!(note, cfg!(windows));
+    }
 }
