@@ -407,6 +407,32 @@ fn a_clang_or_runtime_that_is_not_there_is_reported() {
 }
 
 #[test]
+fn a_temporary_directory_that_cannot_be_created_is_reported() {
+    require_runtime();
+    let dir = TempDir::new("no-temp");
+    dir.file("hello.pgr", HELLO);
+    let missing = dir.0.join("no-such-dir");
+    let missing = missing.to_str().unwrap();
+    // The system's temporary directory comes from `TMPDIR` on Unix-like
+    // systems and from `TMP`, then `TEMP`, on Windows.
+    let env = [("TMPDIR", missing), ("TMP", missing), ("TEMP", missing)];
+    for command in ["build", "run"] {
+        let output = pinguer(&dir.0, &[command, "hello.pgr"], &env);
+        assert_eq!(output.status.code(), Some(4), "{command}");
+        let stderr = text(&output.stderr);
+        assert!(
+            stderr.starts_with("error[P6007]: cannot create a temporary directory in `"),
+            "{command}: {stderr}"
+        );
+        assert!(
+            stderr.contains("the operating system reported: "),
+            "{stderr}"
+        );
+    }
+    assert!(!dir.0.join(executable("hello")).exists());
+}
+
+#[test]
 fn build_and_run_usage_errors() {
     let dir = TempDir::new("usage");
     for (args, message) in [

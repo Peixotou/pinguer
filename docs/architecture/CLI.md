@@ -156,7 +156,8 @@ not built: its diagnostics are printed and the status is 1.
   (P6008). The executable is linked into a new file next to the output and
   renamed over it, so a failed build leaves an existing file unchanged;
   another existing file is replaced. `run` builds into a new temporary
-  directory, removed after the program ends.
+  directory, removed after the program ends, unless `pinguer` itself is
+  interrupted first.
 * **`clang`** is found as [ADR-0026](../adr/0026-locating-and-invoking-clang.md)
   specifies: `--clang <path>`, else the variable `PINGUER_CLANG`, each of
   which must name a usable `clang` (P6003, P6004); else `clang` through
@@ -172,7 +173,10 @@ not built: its diagnostics are printed and the status is 1.
   directory, readable only by its owner on Unix-like systems, and removed
   afterwards. Nothing runs through a shell.
 * `clang` or the linker failing is P6005, with its exit status and
-  standard error; a file of the build that cannot be written is P6007; a
+  standard error, which includes a linker that cannot write the
+  executable, for example into a read-only directory. A temporary
+  directory that cannot be created, a module that cannot be written and
+  an executable that cannot be renamed over the output are P6007. A
   program that `run` cannot start is P6009. On Windows, Smart App Control
   may refuse to start a program it has not seen before (`os error 4551`);
   the diagnostic then says so.
