@@ -112,9 +112,21 @@ impl Span {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LineCol {
     /// 1-based line number.
-    pub line: u32,
+    pub line: u64,
     /// 1-based column, counted in Unicode scalar values.
-    pub column: u32,
+    pub column: u64,
+}
+
+impl LineCol {
+    // At EOF a maximum-sized file can have u32::MAX preceding characters
+    // or line breaks. Its 1-based position therefore needs one more bit
+    // than a byte offset, even though every span still fits in a u32.
+    fn from_zero_based(line: usize, column: usize) -> Self {
+        Self {
+            line: line as u64 + 1,
+            column: column as u64 + 1,
+        }
+    }
 }
 
 impl fmt::Display for LineCol {
@@ -228,11 +240,7 @@ impl SourceFile {
             offset -= 1;
         }
         let preceding_chars = self.chars_before(offset) - self.chars_before(line_start);
-        // Both values are at most `MAX_FILE_SIZE`, so they fit in a `u32`.
-        LineCol {
-            line: line_index as u32 + 1,
-            column: preceding_chars as u32 + 1,
-        }
+        LineCol::from_zero_based(line_index, preceding_chars)
     }
 
     /// Returns the byte range of a 1-based line, excluding its line terminator
@@ -505,8 +513,17 @@ mod tests {
         (map, id)
     }
 
-    fn lc(line: u32, column: u32) -> LineCol {
+    fn lc(line: u64, column: u64) -> LineCol {
         LineCol { line, column }
+    }
+
+    #[test]
+    fn maximum_file_eof_coordinates_do_not_overflow() {
+        // Exercise the exact arithmetic used by line_col without allocating
+        // a 4 GiB source file and its line index.
+        let last = u32::MAX as usize;
+        assert_eq!(LineCol::from_zero_based(0, last), lc(1, 1u64 << 32));
+        assert_eq!(LineCol::from_zero_based(last, 0), lc(1u64 << 32, 1));
     }
 
     #[test]
@@ -567,8 +584,8 @@ mod tests {
         let before = &text[..offset];
         let line_start = before.rfind('\n').map_or(0, |index| index + 1);
         LineCol {
-            line: before.matches('\n').count() as u32 + 1,
-            column: before[line_start..].chars().count() as u32 + 1,
+            line: before.matches('\n').count() as u64 + 1,
+            column: before[line_start..].chars().count() as u64 + 1,
         }
     }
 

@@ -32,7 +32,7 @@ impl Rng {
 }
 
 /// A position as rendered: line and column, both 1-based.
-type Position = (u32, u32);
+type Position = (u64, u64);
 
 /// What parsing one input produced.
 struct Outcome {
@@ -90,7 +90,7 @@ fn parse(text: &str) -> Outcome {
 
 /// Parses a rendered span, `@2:5-2:16`.
 fn span(word: &str) -> (Position, Position) {
-    let number = |text: &str| text.parse::<u32>().unwrap();
+    let number = |text: &str| text.parse::<u64>().unwrap();
     let (start, end) = word.strip_prefix('@').unwrap().split_once('-').unwrap();
     let (start_line, start_column) = start.split_once(':').unwrap();
     let (end_line, end_column) = end.split_once(':').unwrap();

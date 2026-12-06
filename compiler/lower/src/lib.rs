@@ -78,9 +78,12 @@ impl Context<'_> {
     /// The location of the start of `span`, for a trap.
     pub(crate) fn location(&self, span: Span) -> ir::Location {
         let at = self.source.line_col(span.start);
+        // A trapping operator starts before EOF. Its zero-based offset is
+        // below u32::MAX, so its 1-based coordinates fit the runtime ABI;
+        // only an EOF position can need the source manager's extra bit.
         ir::Location {
-            line: at.line,
-            column: at.column,
+            line: u32::try_from(at.line).expect("an operator's line fits the runtime ABI"),
+            column: u32::try_from(at.column).expect("an operator's column fits the runtime ABI"),
         }
     }
 

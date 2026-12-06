@@ -162,7 +162,7 @@ fn files_in_display_order(diagnostic: &Diagnostic) -> Vec<FileId> {
 
 fn write_snippet(out: &mut String, file: &SourceFile, labels: &[&Label], gutter: usize) {
     let text = file.text();
-    let mut by_line: Vec<(u32, &Label)> = labels
+    let mut by_line: Vec<(u64, &Label)> = labels
         .iter()
         .map(|&label| (file.line_col(label.span.start).line, label))
         .collect();
@@ -221,7 +221,7 @@ fn excerpt_window(text: &str, range: Range<usize>, marks: &[Mark<'_>]) -> (Range
 /// One displayed piece of a source line, with its labels.
 struct Excerpt<'a> {
     text: &'a str,
-    line: u32,
+    line: u64,
     /// The shown byte range of `text`.
     window: Range<usize>,
     cut_before: bool,

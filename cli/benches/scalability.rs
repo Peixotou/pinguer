@@ -424,7 +424,7 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
     let (positions, _) = fastest(runs, || {
         tokens
             .iter()
-            .map(|token| source.line_col(token.span.start).column as u64)
+            .map(|token| source.line_col(token.span.start).column)
             .sum::<u64>()
     });
     let notice = diagnostics.suppression_notice();
