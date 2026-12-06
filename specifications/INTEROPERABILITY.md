@@ -1,9 +1,11 @@
 # Interoperability
 
 Status: **Proposal.** v0.1 programs cannot call foreign code. Internally,
-compiled v0.1 programs call the platform C library for output and process
-termination; this is an implementation detail, not a user-visible feature.
-Implementation: not started.
+compiled v0.1 programs call the Rust runtime through the C interface in
+[ABI.md section 5](ABI.md#5-runtime-interface-v01). The runtime uses the
+platform standard streams and process services. This internal boundary does
+not expose foreign calls to Pinguer source programs.
+Implementation: user-visible foreign interoperability is not started.
 
 ## 1. Calling C (Proposal)
 

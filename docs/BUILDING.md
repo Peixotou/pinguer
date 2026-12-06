@@ -6,7 +6,7 @@
 |---|---|---|
 | Rust (stable) with `rustfmt` and `clippy` | Building the compiler | Edition 2024 requires Rust 1.85 or newer, and the code uses `let` chains, stable since Rust 1.88. Development and CI use the latest stable release; Phase 01 was verified with Rust 1.100.0. A minimum supported version is not yet tested or declared. |
 | Platform C toolchain | Linking the compiler (Rust requirement) | Windows: Visual Studio Build Tools with the "Desktop development with C++" workload. Linux: `cc` (GCC or Clang). macOS: Xcode Command Line Tools. |
-| LLVM `clang` | Building Pinguer programs (`pinguer build`, `pinguer run`) and the tests that do | clang 16 or newer, or Apple clang 15 or newer ([ADR-0026](adr/0026-locating-and-invoking-clang.md)). CI uses Ubuntu clang 21.1.8, clang 20.1.8 on Windows and Apple clang 21.0.0; the minimums themselves are not tested yet. Windows: the official LLVM installer, which does not add `clang` to `PATH`; the compiler also looks in `%ProgramFiles%\LLVM\bin`. Linux: the distribution's `clang` package. macOS: the Xcode Command Line Tools. `PINGUER_CLANG` or `--clang` name another one. |
+| LLVM `clang` | Building Pinguer programs (`pinguer build`, `pinguer run`) and the tests that do | clang 16 or newer, or Apple clang 15 or newer ([ADR-0026](adr/0026-locating-and-invoking-clang.md)). CI tests the current runner toolchains on all three platforms and includes a separate LLVM clang 16 job on Ubuntu 24.04. Apple clang 15 is not covered by that minimum-version job; check the CI result for the exact revision. Windows: the official LLVM installer, which does not add `clang` to `PATH`; the compiler also looks in `%ProgramFiles%\LLVM\bin`. Linux: the distribution's `clang` package. macOS: the Xcode Command Line Tools. `PINGUER_CLANG` or `--clang` name another one. |
 
 The compiler has no third-party Rust dependencies, so no network access is
 needed after the toolchain is installed.
@@ -50,8 +50,11 @@ cargo run -p pinguer_cli -- debug llvm examples/hello.pgr
   built, unsigned executables, including `pinguer.exe`, Cargo's test
   executables and executables produced by `clang` (`os error 4551`). This is
   an environment issue, not a compiler or test failure; `pinguer` reports
-  it when it cannot start `clang` or a program. Build inside a trusted
-  directory or adjust the policy.
+  it when it cannot start `clang` or a program. Retry the affected Cargo
+  target with `CARGO_TARGET_DIR` outside the checkout, without changing
+  security settings. If it is still blocked, record the check as blocked
+  and use the CI result for that exact revision; a blocked run is neither
+  a passing nor a failing compiler test.
 * `clang` links with the MSVC linker, which the Visual Studio Build Tools
   above provide, and with the dynamic C runtime that the runtime library
   was built for.

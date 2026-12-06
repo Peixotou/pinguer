@@ -2,7 +2,10 @@
 
 Status: section 2 is **Normative (v0.1)**. Sections 3–6 evaluate alternatives
 and record **Proposals** and **Unresolved** questions.
-Implementation: not started.
+Implementation: section 2 is implemented by the v0.1 frontend, lowering and
+LLVM backend. Ownership, borrowing and heap types in later sections are not
+implemented. These implementation facts do not establish every long-term
+safety goal below.
 
 ## 1. Long-term goals
 
@@ -57,6 +60,15 @@ relying on the guard page that every supported platform places below the
 stack, and on stack probes for frames larger than a page (LLVM's
 `probe-stack` support). **Unresolved:** whether the runtime installs a handler
 that prints a Pinguer-specific message before terminating, as Rust does.
+
+Implementation limit: the current backend enables inline probes on x86-64;
+Windows ARM64 also receives the target's `__chkstk` calls. On ARM64 Linux
+and macOS, a large frame can currently be allocated without intermediate
+probes ([ADR-0039](../docs/adr/0039-code-generation.md)). The normative
+stack-exhaustion guarantee above is therefore not established for those
+cases. Generated assembly has demonstrated this gap; it has not established
+memory corruption or tested exhaustion on those platforms. A compatible
+strategy must also work with the minimum clang versions.
 
 ## 3. Alternatives evaluated for general memory management
 

@@ -6,8 +6,8 @@ others are **Planned**: approved and specified here, but not part of v0.1
 Implementation: all operator tokens are recognised by the lexer, and the v0.1
 operators are parsed with the precedence and associativity of section 1; the
 planned ones are reported as not supported (`P2010`). Semantic analysis
-types the v0.1 operators and evaluates them in constant expressions; code
-generation is not started.
+types the v0.1 operators and evaluates them in constant expressions; PIR
+lowering and LLVM code generation implement their run-time behavior.
 
 This document is the single source of truth for operator precedence,
 associativity and semantics. Other documents refer to it.

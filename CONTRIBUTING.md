@@ -25,6 +25,11 @@ valuable as code.
 | `compiler/lexer` | Tokens and lexical analysis |
 | `compiler/ast` | Syntax tree data model and its text rendering |
 | `compiler/parser` | Parsing, syntax error recovery and limits |
+| `compiler/semantic` | Name resolution, type checking, constants and control flow |
+| `compiler/ir`, `compiler/lower` | Typed control-flow IR, validation and lowering |
+| `compiler/codegen` | Textual LLVM IR generation |
+| `compiler/driver` | Frontend orchestration, toolchain discovery and native builds |
+| `runtime/` | Statically linked runtime behind the C ABI |
 | `cli/` | The `pinguer` binary and its end-to-end tests |
 | `examples/` | Example programs in v0.1 syntax |
 

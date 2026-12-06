@@ -18,7 +18,7 @@ newline-terminated statements. See the
 
 **0.1.0-dev, pre-alpha.** Pinguer compiles v0.1 programs to native
 executables through LLVM: `pinguer build` and `pinguer run` need `clang`
-16 or newer. CI builds and runs programs on x86-64 Linux, x86-64 Windows
+16 or newer, or Apple clang 15 or newer. CI builds and runs programs on x86-64 Linux, x86-64 Windows
 and ARM64 macOS. There are no releases yet.
 
 | Component | State |
@@ -45,7 +45,7 @@ below.
 ## Building
 
 Requires stable Rust and a platform C toolchain, and `clang` 16 or newer
-to build Pinguer programs; see [docs/BUILDING.md](docs/BUILDING.md).
+(or Apple clang 15 or newer) to build Pinguer programs; see [docs/BUILDING.md](docs/BUILDING.md).
 
 ```sh
 cargo build --workspace

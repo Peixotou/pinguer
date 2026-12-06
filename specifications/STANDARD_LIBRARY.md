@@ -6,8 +6,8 @@ Status: section 2 is **Normative (v0.1)**; section 3 is **Planned**
 Implementation: calls of `io.print` and `io.println` are checked by semantic
 analysis, and the runtime implements their output, the representations,
 buffering and write errors of section 2
-([ADR-0036](../docs/adr/0036-runtime-architecture.md)); programs cannot call
-it until code generation exists.
+([ADR-0036](../docs/adr/0036-runtime-architecture.md)). Generated programs
+call this runtime through the C interface in ABI.md section 5.
 
 ## 1. Layering and prelude
 

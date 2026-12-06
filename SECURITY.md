@@ -20,8 +20,8 @@ Please include:
 * the affected version or commit.
 
 Relevant issues include, for example, compiler crashes or hangs on crafted
-input, diagnostics that can be abused to manipulate terminal output, and,
-once code generation exists, miscompilations that break the language's safety
+input, diagnostics that can be abused to manipulate terminal output, and
+miscompilations that break the language's safety
 guarantees.
 
 ## Security model

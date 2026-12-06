@@ -43,9 +43,10 @@
 | Property | `compiler/lexer/tests/robustness.rs` | 9,000 pseudo-random inputs plus deep nesting: no panics, span invariants, newline invariants, determinism, and limited lexing reporting a prefix of unlimited lexing |
 | End-to-end | `cli/tests/cli.rs` | Running the `pinguer` binary: version, help, unavailable commands, usage errors in both formats, arguments that are not valid Unicode, token listing, the syntax tree of valid and invalid files, the PIR and the LLVM IR of a valid program and none for invalid ones, `check` on the examples and on files with semantic, syntax and lexical errors and without `main`, deep nesting, a closed standard output, human and JSON diagnostics, the diagnostic limit, missing, non-UTF-8 and directory inputs |
 | Compile and run | `cli/tests/build.rs` | Programs built by `pinguer build` and `pinguer run` with the real `clang` and run: their standard output (hello, the Fibonacci example, values of every printed type and format, operations on values known only at run time), each kind of trap with its location, earlier output flushed and status 101, `run` exiting with the program's status, programs with errors not built, invalid output paths, a missing `clang` or runtime library, usage errors. Run on Windows, Linux and macOS in CI |
+| Differential | `cli/tests/differential.rs` | Seeded integer expressions across all v0.1 widths compared with an independent i128 oracle, constant evaluation and native execution at `-O0`, `-O2` and `-O3`; float conversion boundaries, short-circuit order, embedded NUL strings and invalid operations trapping before LLVM poison; child processes have timeouts |
 | Scalability | `cli/tests/scalability.rs` | Inputs of up to 5 MB: lexical, syntax and semantic diagnostic output independent of input size, narrow excerpts on long lines, exact positions deep inside long Unicode lines and after many lines, a chain of a million operands and a hundred thousand functions parsed completely; checked completely: a constant chain of a million operands, a hundred thousand functions each calling the previous one, a hundred thousand constants in one dependency chain and a hundred thousand local bindings. No timings are asserted. |
 | Benchmark | `runtime/benches/output.rs` | Not a test: times the formatting of a million values of each kind and the buffering of a million lines into a discarding sink |
-| Benchmark | `cli/benches/scalability.rs` | Not a test: times reading, loading, indexing, lexing, parsing, semantic analysis, rendering and dropping the tree, position lookup, diagnostic rendering and listing separately for inputs from 10 KB to 10 MB, and prints the growth per doubling, the heap bytes and allocations per node of the syntax tree and the bytes per node of the analysis |
+| Benchmark | `cli/benches/scalability.rs` | Not a test: times reading, loading, indexing, lexing, parsing, semantic analysis, rendering and dropping the tree, position lookup, diagnostic rendering and listing separately for inputs from 10 KB to 10 MB, reports median/minimum/maximum samples and an unmatched-delimiter lexer case, and prints the median growth per doubling, the heap bytes and allocations per node of the syntax tree and the bytes per node of the analysis |
 
 Commands:
 
@@ -59,8 +60,9 @@ cargo bench -p pinguer_cli --bench scalability   # measurements only
 
 Ordinary tests never assert timings, which vary between machines and CI
 runners; performance is measured by the benchmark and compared by its
-growth ratios, which are about 2 per doubling for every phase that depends
-on the input size.
+growth ratios. Linear work is expected to approach 2 per doubling; actual
+measurements, their spread and nonlinear cases must be assessed before
+claiming a scalability criterion is met.
 
 ## 3. Planned layers
 
@@ -68,11 +70,9 @@ on the input size.
 |---|---|---|
 | Type-checking tests | Later | A directory of `.pgr` files annotated with expected diagnostics (`// error[P4001]` comments), checked by a harness. Today the integration tests of `compiler/semantic` state the expected diagnostics next to each input |
 | Diagnostic snapshots | Phase 03+ | Full rendered output of every diagnostic; today, tests check the code, message and labels of each |
-| Compile-and-run tests | Phase 04B | Programs with expected stdout, stderr and exit status, run on every CI platform; includes one test per trap condition. The runtime's part of this is tested in child processes today |
 | LLVM IR snapshots | Phase 04 | Generated `.ll` for small programs |
 | Fuzzing | Before v0.1.0 | `cargo-fuzz` (libFuzzer) targets for the lexer and parser; at least 24 CPU-hours per target before release |
 | Property-based tests | Later | Considered: `proptest` with shrinking, if the dependency is justified. Today the deterministic generators of the robustness tests check the invariants of the lexer, the parser and the analysis |
-| Differential tests | Phase 04B | Constant folding versus run-time evaluation of the same expressions; today constant values are compared with the runtime's formatting |
 | Benchmarks | After codegen | Compile-time benchmarks of the whole pipeline, extending the front-end benchmark; run-time benchmarks only with documented methodology. No performance claims without published measurements. |
 | Reproducible builds | Phase 04 | Build twice, compare executables |
 

@@ -6,7 +6,30 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Native builds stage linker output in an exclusively owned directory, so
+  a failed build cannot overwrite or delete an existing file at a
+  predictable temporary path, including the source itself.
+- Delimiter recovery in the lexer takes amortized linear time even with
+  deeply nested openers followed by many unmatched closing delimiters.
+- Constant string aliases and repeated uses share immutable bytes through
+  semantic analysis and PIR, avoiding repeated copies of large literals.
+- Source coordinates can represent the 1-based EOF position of a
+  maximum-sized file without overflowing; byte spans and the runtime ABI
+  retain their existing representations.
+- LLVM function identifiers from hand-built PIR are escaped, and names
+  containing NUL are rejected by structural validation.
+- Implementation status, runtime references and outstanding specification
+  differences are described consistently across the documentation.
+
 ### Added
+
+- Seeded native differential tests against an independent integer oracle at
+  `-O0`, `-O2` and `-O3`, including conversion boundaries and trap guards.
+- CI coverage for the minimum supported LLVM clang 16 on Linux x86-64.
+- Scalability benchmark medians, minima and maxima, with an adversarial
+  delimiter case; diagnostic-code and partial-output-write regressions.
 
 - Language specification drafts for v0.1, initial grammar (`GRAMMAR.ebnf`),
   explicit v0.1 scope, `specifications/OPERATORS.md` (precedence and

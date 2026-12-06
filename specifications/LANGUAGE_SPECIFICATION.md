@@ -34,7 +34,10 @@ in [FEATURE_MATRIX.md](FEATURE_MATRIX.md).
 A specified feature is not necessarily an implemented feature. The current
 implementation status is tracked separately in
 [V0_1_SCOPE.md](V0_1_SCOPE.md) and in [ROADMAP.md](../ROADMAP.md). As of
-0.1.0-dev, only lexical analysis is implemented.
+0.1.0-dev, the source manager, diagnostics, lexer, parser, semantic analysis,
+PIR, LLVM backend, runtime and native build/run commands are implemented.
+The compiler is unreleased; implementation does not by itself establish
+full conformance or completion of the release criteria.
 
 The words **must**, **must not**, **should** and **may** in normative text are
 used as in RFC 2119.
@@ -304,9 +307,9 @@ In a compound assignment `x op= e`, `e` is evaluated before the operation.
 A *trap* is an unrecoverable runtime error caused by a bug in the program,
 such as integer overflow. When a trap occurs the program writes a description
 to standard error and terminates with a non-zero exit status. A trap never
-continues execution and never results in undefined behaviour. The exact exit
-status and message format are **Unresolved**
-([ERROR_HANDLING.md](ERROR_HANDLING.md#2-traps-normative-v01)).
+continues execution and never results in undefined behaviour. The exit status is 101 and the report names the trap and, when known, its
+source location, as specified in
+[ERROR_HANDLING.md](ERROR_HANDLING.md#2-traps-normative-v01).
 
 ## 10. Unsafe code
 
