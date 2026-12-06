@@ -48,6 +48,7 @@ supersedes an earlier one.
 | [0039](0039-code-generation.md) | Code generation | Accepted |
 | [0040](0040-unit-literal.md) | Unit literal | Accepted |
 | [0041](0041-debug-compilation.md) | Debug compilation | Accepted |
+| [0042](0042-compile-time-trap-rules.md) | Compile-time trap rules | Accepted |
 
 ## Template
 

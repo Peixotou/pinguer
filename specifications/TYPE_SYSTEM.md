@@ -3,7 +3,10 @@
 Status: sections 1–8 are **Normative (v0.1)**; section 9 onwards contains
 **Planned**, **Proposal** and **Unresolved** items, each marked.
 Implementation: sections 1–8 are checked by semantic analysis
-(`compiler/semantic`); code generation is not started.
+(`compiler/semantic`); lowering and code generation implement the run-time
+operations through PIR, LLVM IR and the runtime library. The ordinary-code
+trap rules follow [METAPROGRAMMING.md section 1](METAPROGRAMMING.md#1-constant-expressions-normative-v01),
+as decided in [ADR-0042](../docs/adr/0042-compile-time-trap-rules.md).
 
 Pinguer is statically typed: every expression has a type known at compile
 time, and programs with type errors are rejected before code generation.
@@ -40,7 +43,9 @@ time, and programs with type errors are rejected before code generation.
 * `void` is likewise a second name of the unit type (C4, §12): `-> void` and
   `-> ()` mean the same, and both are rarely written, since a function
   without `->` returns `()`. Like `int`, it is an identifier in the type
-  namespace, not a keyword; the value is still written `()`.
+  namespace, not a keyword; the value is written with the unit literal `()`.
+  It can initialize local bindings and constants, be passed to parameters,
+  and be returned wherever the unit type is expected.
 * Pointer-sized integers (`isize`, `usize`) are a **Proposal**; they become
   necessary with arrays and indexing.
 * `float` is an alias for `f64` (C5, §12), as `int` is for `i64`: code
@@ -60,9 +65,10 @@ normalization is applied.
 
 ### The never type
 
-Expressions that never produce a value (such as a call to a function that
-always traps) have the *never* type. In v0.1 the never type exists only
-inside the compiler, for control-flow analysis; it has no surface syntax.
+Expressions that never produce a value would have the *never* type. No
+v0.1 expression is known to have it: control-flow analysis tracks divergence
+of statements, and the type representation has no never variant
+([ADR-0035](../docs/adr/0035-control-flow-analysis.md)).
 **Proposal:** spell it `never` (`func fail(message: string) -> never`).
 
 ## 3. Type equivalence
@@ -99,6 +105,9 @@ never affects any other binding.
   is an error.
 * String literals have type `string`; character literals have type `char`;
   `true` and `false` have type `bool`.
+* The unit literal `()` has the unit type, also named `void`. Whitespace
+  and comments may separate its delimiters. It does not implicitly convert
+  to any other type.
 
 ### 5.2 Expected types
 
@@ -115,8 +124,12 @@ example, in `let small: u8 = 200`, the literal is checked as `u8`; in
 produce that type. Unary `-` requires a signed integer or floating-point
 operand.
 
-Integer arithmetic is **checked**. These conditions trap at run time and are
-compile-time errors when both operands are constants:
+Integer arithmetic is **checked**. These conditions trap at run time.
+Compile-time evaluation reports them according to
+[METAPROGRAMMING.md section 1](METAPROGRAMMING.md#1-constant-expressions-normative-v01):
+constant initializers follow evaluation order and short-circuiting; ordinary
+code reports only the first trap certain to execute under that section's
+structural rules.
 
 | Condition | Example |
 |---|---|
@@ -190,8 +203,10 @@ All other conversions are compile-time errors, including:
 * `bool` → integer and integer → `bool`;
 * any conversion between `string` and another type.
 
-When the operand is a constant expression, a conversion that would trap is a
-compile-time error.
+A conversion that would trap is a compile-time error when it is evaluated
+in a constant initializer. In ordinary code, conversions with constant
+operands follow the same certain-execution and first-trap rules as other
+operations ([METAPROGRAMMING.md section 1](METAPROGRAMMING.md#1-constant-expressions-normative-v01)).
 
 ## 8. Function types and calls
 

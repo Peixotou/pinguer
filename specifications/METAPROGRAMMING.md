@@ -16,16 +16,60 @@ const MIB = KIB * 1024
 const LIMIT: u32 = 10 * MIB as u32
 ```
 
-A constant expression may contain literals, references to other constants,
-and the arithmetic, bitwise, logical, comparison and `as` operators. Function
-calls are not allowed in v0.1. Evaluation follows exactly the run-time
-semantics of the same expression; a condition that would trap at run time
-(overflow, division by zero, failing conversion) is a compile-time error.
+### 1.1 Constant initializers
 
-The compiler may also fold constant subexpressions in ordinary code, but this
-never changes program meaning: a trapping operation in reachable code is
-reported as a compile-time error only when it is certain to execute, and
-otherwise still traps at run time.
+A constant expression may contain literals, including the unit literal `()`,
+references to other constants, and the arithmetic, bitwise, shift, logical,
+comparison and `as` operators. Function
+calls are not allowed in v0.1. Evaluation follows exactly the run-time
+semantics of the same expression: operands are evaluated from
+left to right, operator chains fold from the left, and `&&` and `||` evaluate
+their right operands only when needed. The first evaluated operation that
+would trap (overflow, division or remainder by zero, an invalid shift or a
+failing conversion) is a compile-time error; evaluation of that initializer
+stops there. An operation skipped by short-circuiting does not trap.
+
+Every constant initializer is checked, including a local `const` in an
+unreachable statement or a branch that does not execute. Independent
+constant initializers can each report an error. Type checking covers every
+operand, including those skipped during evaluation.
+
+### 1.2 Traps in ordinary code
+
+In ordinary function bodies, the compiler evaluates constant subexpressions
+and reports only the first trap certain to execute in each function. Other
+trapping operations retain their run-time checks. This rule applies to
+arithmetic, shifts and checked conversions alike
+([ADR-0042](../docs/adr/0042-compile-time-trap-rules.md)).
+
+For these diagnostics, v0.1 defines certainty structurally, as in ADR-0033:
+
+* The statement is reachable under
+  [LANGUAGE_SPECIFICATION.md section 7](LANGUAGE_SPECIFICATION.md#7-control-flow-normative-v01),
+  in the function body or in blocks nested in it only through blocks.
+  The condition of the first branch of an `if` and the condition of a
+  `while` in such a statement count as well.
+* Branch bodies, loop bodies and later `else if` conditions are not certain,
+  even when a condition is a constant. A preceding `return` in the same
+  function, including one inside a branch or loop, makes later operations
+  not certain. No interprocedural termination analysis is performed.
+* Within an expression, subexpressions and function arguments are considered
+  in evaluation order. For a binary chain, the leading constant operands
+  are evaluated together as a left fold. An unknown operand does not permit
+  reassociation of the surrounding operations.
+* Right operands of `&&` and `||` are not certain, except among the leading
+  constant operands of their chain. Those are evaluated in order and with
+  short-circuiting; operands after the constant prefix are not certain.
+* After the first ordinary-code operation certain to trap, no later
+  ordinary-code operation in that function is certain. Other type errors
+  and errors in independent constant initializers are still reported.
+
+For example, `let x = 1 / 0` in the function body reports division by zero,
+as does `let x = true && 1 / 0 == 0`. The division is skipped in
+`let x = false && 1 / 0 == 0`. In `if false { let x = 1 / 0 }` it is not
+reported at compile time; if such an operation executes in ordinary code,
+it traps at run time. A function is checked regardless of whether another
+function calls it.
 
 ## 2. Compile-time execution (Proposal)
 
