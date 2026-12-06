@@ -2,7 +2,7 @@
 //! linked with the runtime library by `clang` (ADR-0026, ADR-0037,
 //! ADR-0039).
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,26 @@ use pinguer_source::SourceMap;
 
 use crate::toolchain::blocked;
 use crate::{Clang, Os, Program, Target};
+
+/// The optimization mode of generated Pinguer code, independent of the
+/// Rust profile used to build the compiler itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Optimization {
+    /// Unoptimized code for debugging (`clang -O0`).
+    Debug,
+    /// The default production mode (`clang -O2`).
+    #[default]
+    Release,
+}
+
+impl Optimization {
+    fn flag(self) -> &'static str {
+        match self {
+            Self::Debug => "-O0",
+            Self::Release => "-O2",
+        }
+    }
+}
 
 /// A temporary directory of its own, removed with what it holds when
 /// dropped. Only its owner can read it on Unix-like systems.
@@ -27,8 +47,14 @@ impl TempDir {
     ///
     /// Returns the diagnostic of the failure (P6007).
     pub fn new() -> Result<TempDir, Diagnostic> {
+        Self::new_in(&std::env::temp_dir())
+    }
+
+    /// Creates an exclusively owned staging directory on `base`'s file
+    /// system. Creating the directory reserves every path inside it before
+    /// a linker is allowed to write there.
+    fn new_in(base: &Path) -> Result<TempDir, Diagnostic> {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let base = std::env::temp_dir();
         let mut last = None;
         for _ in 0..16 {
             let nanos = std::time::SystemTime::now()
@@ -155,9 +181,21 @@ fn native_libraries(os: Os) -> &'static [&'static str] {
 /// directory, with deterministic output from the Windows linker.
 #[must_use]
 pub fn clang_args(target: Target, module: &Path, runtime: &Path, output: &Path) -> Vec<OsString> {
+    clang_args_with_optimization(target, module, runtime, output, Optimization::Release)
+}
+
+/// The compile and link arguments for an explicit optimization mode.
+#[must_use]
+pub fn clang_args_with_optimization(
+    target: Target,
+    module: &Path,
+    runtime: &Path,
+    output: &Path,
+    optimization: Optimization,
+) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![
         format!("--target={}", target.triple()).into(),
-        "-O2".into(),
+        optimization.flag().into(),
         // `clang` completes the triple of the module with versions.
         "-Wno-override-module".into(),
         "-x".into(),
@@ -178,9 +216,9 @@ pub fn clang_args(target: Target, module: &Path, runtime: &Path, output: &Path) 
 
 /// Builds the executable of `program` for `target` at `output`, with the
 /// runtime library `runtime` and `clang`. The module is written to a new
-/// temporary directory; the executable is linked into a new file next to
-/// `output` and renamed over it, so that a failed build leaves `output`
-/// as it was.
+/// temporary directory; the executable is linked inside a new, exclusively
+/// owned directory next to `output` and renamed over it, so that a failed
+/// build leaves existing files as they were.
 ///
 /// # Errors
 ///
@@ -196,36 +234,54 @@ pub fn build(
     runtime: &Path,
     output: &Path,
 ) -> Result<(), Diagnostic> {
+    build_with_optimization(
+        program,
+        map,
+        target,
+        clang,
+        runtime,
+        output,
+        Optimization::Release,
+    )
+}
+
+/// Builds an executable with the requested optimization mode. Artifact
+/// isolation and error handling are the same as [`build`].
+///
+/// # Errors
+///
+/// Returns the same build diagnostics as [`build`].
+pub fn build_with_optimization(
+    program: Program<'_>,
+    map: &SourceMap,
+    target: Target,
+    clang: &Clang,
+    runtime: &Path,
+    output: &Path,
+    optimization: Optimization,
+) -> Result<(), Diagnostic> {
     let module = program.llvm(map, target);
     let dir = TempDir::new()?;
     let module_path = dir.path().join("program.ll");
     fs::write(&module_path, module)
         .map_err(|error| io_error(format!("cannot write `{}`", module_path.display()), &error))?;
-    let partial = partial_path(output);
-    let args = clang_args(target, &module_path, runtime, &partial);
-    let result = run_clang(clang, &args);
-    if let Err(diagnostic) = result {
-        let _ = fs::remove_file(&partial);
-        return Err(diagnostic);
-    }
+    let parent = output
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let staging = TempDir::new_in(parent)?;
+    let partial = staging
+        .path()
+        .join(format!("program{}", target.executable_extension()));
+    let args = clang_args_with_optimization(target, &module_path, runtime, &partial, optimization);
+    run_clang(clang, &args)?;
     if let Err(error) = fs::rename(&partial, output) {
-        let _ = fs::remove_file(&partial);
         return Err(io_error(
             format!("cannot write `{}`", output.display()),
             &error,
         ));
     }
     Ok(())
-}
-
-/// A new file next to `output`, for the executable before it replaces
-/// `output`: in its directory, so that renaming it does not cross file
-/// systems.
-fn partial_path(output: &Path) -> PathBuf {
-    let mut name = OsString::from(".");
-    name.push(output.file_name().unwrap_or_else(|| OsStr::new("program")));
-    name.push(format!(".{}.partial", std::process::id()));
-    output.with_file_name(name)
 }
 
 /// Runs `clang` with `args`, without a shell.
@@ -288,6 +344,28 @@ mod tests {
     use crate::Arch;
 
     #[test]
+    fn debug_mode_only_changes_the_requested_optimization_level() {
+        for target in Target::ALL {
+            let args = |mode| {
+                clang_args_with_optimization(
+                    target,
+                    Path::new("program.ll"),
+                    Path::new("runtime.a"),
+                    Path::new("program.exe"),
+                    mode,
+                )
+            };
+            let release = args(Optimization::Release);
+            let mut debug = args(Optimization::Debug);
+            assert_eq!(debug[1], "-O0");
+            assert_eq!(release[1], "-O2");
+            debug[1] = "-O2".into();
+            assert_eq!(debug, release);
+        }
+        assert_eq!(Optimization::default(), Optimization::Release);
+    }
+
+    #[test]
     fn clang_compiles_the_module_and_links_the_runtime_and_native_libraries() {
         let windows = Target::new(Arch::X86_64, Os::Windows);
         let args = clang_args(
@@ -333,15 +411,31 @@ mod tests {
     }
 
     #[test]
-    fn the_partial_executable_is_a_hidden_file_next_to_the_output() {
-        let partial = partial_path(Path::new("out/hello.exe"));
-        assert_eq!(partial.parent(), Some(Path::new("out")));
-        let name = partial.file_name().unwrap().to_str().unwrap();
-        assert!(name.starts_with(".hello.exe."), "{name}");
-        assert!(name.ends_with(".partial"), "{name}");
+    fn staging_directories_reserve_distinct_files_on_the_output_file_system() {
+        let dir = TempDir::new().unwrap();
+        let first = TempDir::new_in(dir.path()).unwrap();
+        let second = TempDir::new_in(dir.path()).unwrap();
+        assert_eq!(first.path().parent(), Some(dir.path()));
+        assert_eq!(second.path().parent(), Some(dir.path()));
+        assert_ne!(first.path(), second.path());
+        let first_file = first.path().join("program.exe");
+        let second_file = second.path().join("program.exe");
+        fs::write(&first_file, "first").unwrap();
+        fs::write(&second_file, "second").unwrap();
+        drop(first);
+        assert!(!first_file.exists());
+        assert_eq!(fs::read_to_string(second_file).unwrap(), "second");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn staging_directories_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new().unwrap();
+        let staging = TempDir::new_in(dir.path()).unwrap();
         assert_eq!(
-            partial_path(Path::new("hello")).parent(),
-            Some(Path::new(""))
+            staging.path().metadata().unwrap().permissions().mode() & 0o777,
+            0o700
         );
     }
 
@@ -427,5 +521,39 @@ mod tests {
             &io::Error::from(io::ErrorKind::PermissionDenied),
         );
         assert_eq!(error.code, Some(codes::BUILD_FILE_ERROR));
+    }
+
+    #[test]
+    fn a_failed_build_preserves_files_at_the_old_partial_path() {
+        let dir = TempDir::new().unwrap();
+        let output = dir.path().join("program.exe");
+        // This was also the linker's predictable temporary output. The
+        // source must survive even when it happens to have that name.
+        let source = dir
+            .path()
+            .join(format!(".program.exe.{}.partial", std::process::id()));
+        let text = "func main() {\n}\n";
+        fs::write(&source, text).unwrap();
+        let mut map = SourceMap::new();
+        let file = map.load(&source).unwrap();
+        let mut diagnostics = pinguer_diagnostics::Diagnostics::new();
+        let frontend = crate::frontend(&map, file, &mut diagnostics);
+        let program = frontend.program().unwrap();
+        let clang = Clang {
+            path: dir.path().join("missing-clang"),
+            version: crate::Version::parse("clang version 23.0.0").unwrap(),
+        };
+        let error = build(
+            program,
+            &map,
+            Target::host().unwrap(),
+            &clang,
+            Path::new("unused-runtime"),
+            &output,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, Some(codes::CLANG_NOT_STARTED));
+        assert_eq!(fs::read_to_string(&source).unwrap(), text);
+        assert!(!output.exists());
     }
 }

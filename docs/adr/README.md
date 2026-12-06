@@ -47,6 +47,7 @@ supersedes an earlier one.
 | [0038](0038-pir.md) | PIR | Accepted |
 | [0039](0039-code-generation.md) | Code generation | Accepted |
 | [0040](0040-unit-literal.md) | Unit literal | Accepted |
+| [0041](0041-debug-compilation.md) | Debug compilation | Accepted |
 
 ## Template
 

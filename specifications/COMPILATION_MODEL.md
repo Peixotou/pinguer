@@ -6,7 +6,9 @@ the language. Sections 5–6 are **Proposals**.
 Implementation: every stage of section 3 exists, and `pinguer build`
 produces native executables for the platform the compiler runs on. CI
 builds and runs programs on x86-64 Linux, x86-64 Windows and ARM64 macOS;
-the other three targets are not tested.
+the other three targets are not tested. The driver uses `-O2` by default;
+`pinguer build --debug` and `pinguer run --debug` select `-O0`
+([ADR-0041](../docs/adr/0041-debug-compilation.md)).
 
 ## 1. Overview
 

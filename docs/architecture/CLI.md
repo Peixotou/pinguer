@@ -145,16 +145,23 @@ number of the signal that ended it on Unix-like systems.
 `pinguer build` and `pinguer run` run the front end, lower the program to
 PIR, generate LLVM IR for the platform the compiler runs on
 ([ADR-0039](../adr/0039-code-generation.md)) and have `clang` compile it
-at `-O2` and link it with the runtime library
+at `-O2` by default, or `-O0` with `--debug`, and link it with the runtime library
 ([ADR-0036](../adr/0036-runtime-architecture.md)). A file with errors is
 not built: its diagnostics are printed and the status is 1.
+
+`--debug` takes no value and may occur once, before or after the source
+path, for `build` and `run` only. It selects LLVM optimization behavior,
+independently of the Rust profile that built the compiler; it does not
+promise source-level debugger information. The `debug tokens`, `debug ast`,
+`debug pir` and `debug llvm` commands inspect compilation stages and do not
+accept this flag ([ADR-0041](../adr/0041-debug-compilation.md)).
 
 * **The executable** of `build` is written to `-o <path>`, or else to
   the current directory under the name of the source file without its
   extension, with `.exe` on Windows. A path that names the source file, a
   directory or a file in a directory that does not exist is refused
-  (P6008). The executable is linked into a new file next to the output and
-  renamed over it, so a failed build leaves an existing file unchanged;
+  (P6008). The executable is linked inside a newly created, exclusively owned
+  directory next to the output and renamed over it, so a failed build leaves an existing file unchanged;
   another existing file is replaced. `run` builds into a new temporary
   directory, removed after the program ends, unless `pinguer` itself is
   interrupted first.
@@ -169,12 +176,15 @@ not built: its diagnostics are printed and the status is 1.
   `libpinguer_runtime.a` elsewhere) is the file named by `PINGUER_RUNTIME`,
   or else the one next to the `pinguer` executable (P6006). In a source
   checkout, `cargo build --workspace` builds both into `target/debug`.
-* **Temporary files** go to a new directory in the system's temporary
-  directory, readable only by its owner on Unix-like systems, and removed
-  afterwards. Nothing runs through a shell.
+* **Temporary files** for LLVM IR go to a new directory in the system's
+  temporary directory. The executable is staged in another new directory
+  beside the output, on the same file system for the final rename. Both
+  directories are exclusively created, readable only by their owner on
+  Unix-like systems, and removed afterwards. Existing paths are never
+  reused for temporary linker output. Nothing runs through a shell.
 * `clang` or the linker failing is P6005, with its exit status and
-  standard error, which includes a linker that cannot write the
-  executable, for example into a read-only directory. A temporary
+  standard error, including a linker that cannot write the staged
+  executable. A temporary
   directory that cannot be created, a module that cannot be written and
   an executable that cannot be renamed over the output are P6007. A
   program that `run` cannot start is P6009. On Windows, Smart App Control

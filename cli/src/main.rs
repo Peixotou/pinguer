@@ -251,6 +251,7 @@ Options for `check`, `build`, `run` and the `debug` commands:
                         same format.
 
 Options for `build` and `run`:
+  --debug               Compile without optimization (-O0; default: -O2)
   -o <path>             Where `build` writes the executable (default: the
                         name of the source file in the current directory)
   --clang <path>        The clang to compile with (default: PINGUER_CLANG,
@@ -284,7 +285,7 @@ fn source_path<'a>(
     args: &'a [OsString],
     output: &mut Output,
 ) -> Result<&'a OsStr, u8> {
-    parse_args(command, args, &[], output).map(|parsed| parsed.path)
+    parse_args(command, args, &[], &[], output).map(|parsed| parsed.path)
 }
 
 /// The arguments of a command that takes one source file.
@@ -293,6 +294,8 @@ struct Parsed<'a> {
     path: &'a OsStr,
     /// The value of each option of the command that was given.
     values: Vec<(&'static str, &'a OsStr)>,
+    /// Options that take no value.
+    flags: Vec<&'static str>,
 }
 
 impl<'a> Parsed<'a> {
@@ -302,6 +305,14 @@ impl<'a> Parsed<'a> {
             .iter()
             .find(|(name, _)| *name == option)
             .map(|(_, value)| *value)
+    }
+
+    fn optimization(&self) -> pinguer_driver::Optimization {
+        if self.flags.contains(&"--debug") {
+            pinguer_driver::Optimization::Debug
+        } else {
+            pinguer_driver::Optimization::Release
+        }
     }
 }
 
@@ -317,14 +328,24 @@ fn parse_args<'a>(
     command: &str,
     args: &'a [OsString],
     options: &[&'static str],
+    flags: &[&'static str],
     output: &mut Output,
 ) -> Result<Parsed<'a>, u8> {
     let mut path: Option<&OsStr> = None;
     let mut values: Vec<(&'static str, &'a OsStr)> = Vec::new();
+    let mut selected_flags = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_os_str();
         let text = arg.to_str();
+        if let Some(flag) = flags.iter().copied().find(|flag| Some(*flag) == text) {
+            if selected_flags.contains(&flag) {
+                return Err(output.usage_error(&format!("`{flag}` given more than once")));
+            }
+            selected_flags.push(flag);
+            index += 1;
+            continue;
+        }
         let option = text.and_then(|text| {
             options.iter().copied().find_map(|option| {
                 if text == option {
@@ -389,7 +410,11 @@ fn parse_args<'a>(
     }
     let path =
         path.ok_or_else(|| output.usage_error(&format!("missing source file for `{command}`")))?;
-    Ok(Parsed { path, values })
+    Ok(Parsed {
+        path,
+        values,
+        flags: selected_flags,
+    })
 }
 
 /// Loads the source file at `path` into `map`. If it cannot be loaded, the
@@ -435,7 +460,7 @@ fn check(args: &[OsString], output: &mut Output) -> u8 {
 /// at `-o` or else in the current directory under the name of the source
 /// file (ADR-0037).
 fn build(args: &[OsString], output: &mut Output) -> u8 {
-    let parsed = match parse_args("build", args, &["-o", "--clang"], output) {
+    let parsed = match parse_args("build", args, &["-o", "--clang"], &["--debug"], output) {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
@@ -463,7 +488,13 @@ fn build(args: &[OsString], output: &mut Output) -> u8 {
     let result = executable.and_then(|executable| {
         pinguer_driver::check_output(&executable, source)
             .map_err(|error| invalid_output(&executable, error))?;
-        compile(program, &map, parsed.value("--clang"), &executable)
+        compile(
+            program,
+            &map,
+            parsed.value("--clang"),
+            &executable,
+            parsed.optimization(),
+        )
     });
     finish_build(result, &map, &mut diagnostics, output)
 }
@@ -472,7 +503,7 @@ fn build(args: &[OsString], output: &mut Output) -> u8 {
 /// new temporary directory and runs it, with the standard streams of
 /// `pinguer`, which then exits with its status.
 fn run_program(args: &[OsString], output: &mut Output) -> u8 {
-    let parsed = match parse_args("run", args, &["--clang"], output) {
+    let parsed = match parse_args("run", args, &["--clang"], &["--debug"], output) {
         Ok(parsed) => parsed,
         Err(status) => return status,
     };
@@ -491,7 +522,13 @@ fn run_program(args: &[OsString], output: &mut Output) -> u8 {
         let name = pinguer_driver::executable_name(Path::new(parsed.path), &target)
             .unwrap_or_else(|| OsString::from("program"));
         let executable = dir.path().join(name);
-        compile(program, &map, parsed.value("--clang"), &executable)?;
+        compile(
+            program,
+            &map,
+            parsed.value("--clang"),
+            &executable,
+            parsed.optimization(),
+        )?;
         Ok((dir, executable))
     });
     let (dir, executable) = match built {
@@ -540,6 +577,7 @@ fn compile(
     map: &SourceMap,
     clang: Option<&OsStr>,
     executable: &Path,
+    optimization: pinguer_driver::Optimization,
 ) -> Result<(), Diagnostic> {
     let target = pinguer_driver::Target::host().ok_or_else(unsupported_host)?;
     let clang = pinguer_driver::find_clang(clang.map(OsStr::to_owned), target.os)?;
@@ -551,7 +589,15 @@ fn compile(
         std::env::var_os("PINGUER_RUNTIME").filter(|value| !value.is_empty()),
         exe_dir.as_deref(),
     )?;
-    pinguer_driver::build(program, map, target, &clang, &runtime, executable)
+    pinguer_driver::build_with_optimization(
+        program,
+        map,
+        target,
+        &clang,
+        &runtime,
+        executable,
+        optimization,
+    )
 }
 
 /// Reports the diagnostics of a build, and the one that ended it, and

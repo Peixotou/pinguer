@@ -113,6 +113,23 @@ fn build_writes_an_executable_that_runs_the_program() {
 }
 
 #[test]
+fn debug_build_and_run_preserve_the_programs_output() {
+    require_runtime();
+    let dir = TempDir::new("debug");
+    dir.file("hello.pgr", HELLO);
+    let built = pinguer(&dir.0, &["build", "--debug", "hello.pgr"], &[]);
+    assert_eq!(built.status.code(), Some(0), "{}", text(&built.stderr));
+    let executed = run_executable(&dir.0.join(executable("hello")));
+    assert_eq!(executed.status.code(), Some(0));
+    assert_eq!(executed.stdout, b"Hello, Pinguer!\n");
+    assert!(executed.stderr.is_empty());
+    let run = pinguer(&dir.0, &["run", "hello.pgr", "--debug"], &[]);
+    assert_eq!(run.status.code(), Some(0), "{}", text(&run.stderr));
+    assert_eq!(run.stdout, executed.stdout);
+    assert!(run.stderr.is_empty());
+}
+
+#[test]
 fn build_writes_where_o_says_and_replaces_an_existing_file() {
     require_runtime();
     let dir = TempDir::new("output");
@@ -474,6 +491,14 @@ fn build_and_run_usage_errors() {
             "`-o` given more than once",
         ),
         (&["run", "a.pgr", "-o", "x"], "unknown option `-o`"),
+        (
+            &["build", "a.pgr", "--debug", "--debug"],
+            "`--debug` given more than once",
+        ),
+        (
+            &["run", "a.pgr", "--debug=true"],
+            "unknown option `--debug=true`",
+        ),
         (&["run", "a.pgr", "--clang"], "`--clang` requires a value"),
         (
             &["build", "a.pgr", "b.pgr"],
