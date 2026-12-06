@@ -107,7 +107,17 @@ impl Tools {
         let mut args = pinguer_driver::clang_args(self.target, module, &self.runtime, &executable);
         let option = args.iter_mut().find(|arg| *arg == "-O2").unwrap();
         *option = level.into();
-        checked(output(Command::new(&self.clang.path).args(args)));
+        // A successful platform linker can emit warnings (Apple ld, for
+        // example, reports duplicate system libraries). Program output is
+        // checked strictly below; tool diagnostics only indicate failure
+        // when the compiler/linker returns an unsuccessful status.
+        let compiled = output(Command::new(&self.clang.path).args(args));
+        assert!(
+            compiled.status.success(),
+            "clang {level}: {}; stderr: {}",
+            compiled.status,
+            String::from_utf8_lossy(&compiled.stderr)
+        );
         output(&mut Command::new(executable))
     }
 }
