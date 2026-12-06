@@ -15,7 +15,10 @@ use std::sync::Arc;
 use pinguer_ir as ir;
 
 /// The text of the LLVM IR module of `program`, which must be valid
-/// ([`pinguer_ir::validate`]), for the target `triple`.
+/// ([`pinguer_ir::validate`]), for the target `triple`. As well as passing
+/// structural validation, it must uphold lowering's path-sensitive
+/// invariants: initialized locals, guarded operations and unreachable
+/// terminators that cannot execute.
 ///
 /// # Panics
 ///

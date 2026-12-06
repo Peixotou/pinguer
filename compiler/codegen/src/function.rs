@@ -9,7 +9,15 @@ use crate::Module;
 
 /// The LLVM name of the function at `index`.
 pub(crate) fn name(index: usize, function: &ir::Function) -> String {
-    format!("@f{index}.{}", function.name)
+    let name = format!("f{index}.{}", function.name);
+    if name
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"-.$_".contains(&byte))
+    {
+        format!("@{name}")
+    } else {
+        format!("@{}", crate::quoted(&name))
+    }
 }
 
 /// Appends the definition of `function`, the function at `index`, to

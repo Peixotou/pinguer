@@ -33,6 +33,34 @@ fn main_fn(locals: Vec<Ty>, blocks: Vec<Block>) -> Function {
 }
 
 #[test]
+fn function_names_are_escaped_in_definitions_and_calls() {
+    let mut callee = main_fn(
+        vec![],
+        vec![Block {
+            insts: vec![],
+            terminator: Terminator::Return(None),
+        }],
+    );
+    callee.name = "say \"hi\"\\\né".into();
+    let main = main_fn(
+        vec![],
+        vec![Block {
+            insts: vec![Inst::Call {
+                dest: None,
+                func: FuncId(0),
+                args: vec![],
+            }],
+            terminator: Terminator::Return(None),
+        }],
+    );
+    let text = pinguer_codegen::emit(&program(vec![callee, main], 1), "x86_64-unknown-linux-gnu");
+    let name = r#"@"f0.say \22hi\22\5C\0A\C3\A9""#;
+    assert!(text.contains(&format!("define internal void {name}()")));
+    assert!(text.contains(&format!("call void {name}()")));
+    assert!(text.contains("call void @f1.main()"));
+}
+
+#[test]
 fn a_program_is_a_module_with_its_strings_functions_and_entry_point() {
     let program = program(
         vec![main_fn(

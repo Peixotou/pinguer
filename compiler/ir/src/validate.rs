@@ -33,7 +33,16 @@ impl fmt::Display for Invalid {
     }
 }
 
-/// Checks the invariants of `program`.
+/// Checks the structural and type invariants of `program`: the entry
+/// signature, the existence and types of referenced locals, functions and
+/// blocks, operand compatibility, constant integer ranges, returns and
+/// function names without NUL bytes.
+///
+/// This is not a verifier for untrusted executable IR. Lowering must also
+/// ensure that every local is initialized before it is read, operations
+/// with restricted inputs are reached only after their checks, and
+/// `Unreachable` terminators cannot execute. This function does not prove
+/// those path-sensitive properties.
 ///
 /// # Errors
 ///
@@ -72,6 +81,9 @@ impl Checker<'_> {
 
     fn function(&self) -> Result<(), Invalid> {
         let function = self.function;
+        if function.name.contains('\0') {
+            return Err(self.fail(None, "a function name contains NUL".into()));
+        }
         if function.params as usize > function.locals.len() {
             return Err(self.fail(None, "more parameters than locals".into()));
         }
@@ -495,5 +507,16 @@ mod tests {
         );
         program.main = FuncId(3);
         assert_eq!(problem(&program), "invalid PIR: no function f3 for `main`");
+    }
+
+    #[test]
+    fn function_names_cannot_contain_nul() {
+        let mut program = main(vec![block(Vec::new(), Terminator::Return(None))], vec![]);
+        program.functions[0].name = "bad\0name".into();
+        let error = validate(&program).unwrap_err();
+        assert_eq!(error.block, None);
+        assert_eq!(error.problem, "a function name contains NUL");
+        program.functions[0].name = "quoted \"name\"\né".into();
+        assert_eq!(validate(&program), Ok(()));
     }
 }
