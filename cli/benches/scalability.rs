@@ -19,7 +19,8 @@
 //! * `render`: rendering the reported diagnostics in both formats;
 //! * `listing`: formatting the `debug tokens` listing into a sink.
 //!
-//! Each value is the fastest of several runs. After each shape, the growth
+//! Each value is the median of several runs; the minimum and maximum are
+//! printed as well. After each shape, the growth
 //! of every phase from one size to twice that size is printed; a linear
 //! phase grows by about 2x. Nothing is asserted, because timings depend on
 //! the machine: this is a measurement tool, and the deterministic properties
@@ -36,6 +37,7 @@
 #![allow(clippy::print_stdout)] // Printing the measurements is the purpose.
 
 use std::fmt::Write as _;
+use std::hint::black_box;
 use std::io::Write as _;
 use std::time::{Duration, Instant};
 
@@ -130,18 +132,18 @@ fn input(prefix: &str, unit: &str, size: usize) -> String {
     text
 }
 
-/// Runs `f` `runs` times and returns the fastest duration and the last
+/// Runs `f` `runs` times and returns the timing distribution and the last
 /// result.
-fn fastest<T>(runs: usize, mut f: impl FnMut() -> T) -> (Duration, T) {
-    let mut best = Duration::MAX;
+fn sample<T>(runs: usize, mut f: impl FnMut() -> T) -> (Timing, T) {
+    let mut durations = Vec::with_capacity(runs);
     let mut result = None;
     for _ in 0..runs {
         let start = Instant::now();
-        let value = f();
-        best = best.min(start.elapsed());
+        let value = black_box(black_box(&mut f)());
+        durations.push(start.elapsed());
         result = Some(value);
     }
-    (best, result.expect("at least one run"))
+    (Timing::new(durations), result.expect("at least one run"))
 }
 
 /// Counts what is written to it and discards it.
@@ -304,27 +306,46 @@ impl Heap {
 }
 
 /// Runs `f` on a fresh value from `setup` `runs` times, timing only `f`,
-/// and returns the fastest duration and the last result.
-fn fastest_with<S, T>(
+/// and returns the timing distribution and the last result.
+fn sample_with<S, T>(
     runs: usize,
     mut setup: impl FnMut() -> S,
     mut f: impl FnMut(S) -> T,
-) -> (Duration, T) {
-    let mut best = Duration::MAX;
+) -> (Timing, T) {
+    let mut durations = Vec::with_capacity(runs);
     let mut result = None;
     for _ in 0..runs {
         let input = setup();
         let start = Instant::now();
-        let value = f(input);
-        best = best.min(start.elapsed());
+        let value = black_box(black_box(&mut f)(black_box(input)));
+        durations.push(start.elapsed());
         result = Some(value);
     }
-    (best, result.expect("at least one run"))
+    (Timing::new(durations), result.expect("at least one run"))
+}
+
+/// The distribution of a phase's samples, in sorted order.
+#[derive(Clone, Copy)]
+struct Timing {
+    min: Duration,
+    median: Duration,
+    max: Duration,
+}
+
+impl Timing {
+    fn new(mut samples: Vec<Duration>) -> Self {
+        samples.sort_unstable();
+        Self {
+            min: samples[0],
+            median: samples[samples.len() / 2],
+            max: samples[samples.len() - 1],
+        }
+    }
 }
 
 struct Measurement {
     size: usize,
-    phases: [Duration; 11],
+    phases: [Timing; 11],
     tokens: usize,
     nodes: u32,
     heap: Heap,
@@ -369,19 +390,19 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
     std::fs::write(path, &text).expect("cannot write the input file");
     let runs = if size <= 1_000_000 { 5 } else { 3 };
 
-    let (read, _) = fastest(runs, || std::fs::read(path).expect("cannot read the input"));
-    let (load, _) = fastest(runs, || {
+    let (read, _) = sample(runs, || std::fs::read(path).expect("cannot read the input"));
+    let (load, _) = sample(runs, || {
         SourceMap::new().load(path).expect("the input loads");
     });
     // `index` includes copying the text into the source map.
-    let (index, (map, file)) = fastest(runs, || {
+    let (index, (map, file)) = sample(runs, || {
         let mut map = SourceMap::new();
         let file = map.add("input.pgr", text.clone()).expect("the input fits");
         (map, file)
     });
     let source = map.file(file);
 
-    let (lex, (tokens, diagnostics)) = fastest(runs, || {
+    let (lex, (tokens, diagnostics)) = sample(runs, || {
         let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
         let tokens = tokenize(file, source.text(), &mut diagnostics);
         (tokens, diagnostics)
@@ -389,14 +410,14 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
     // Parsing consumes the tokens, so each run gets a copy, made outside the
     // timed part. Parse diagnostics go to a collection of their own, so that
     // the lexer's are rendered alone below as before.
-    let (parse_time, tree) = fastest_with(
+    let (parse_time, tree) = sample_with(
         runs,
         || (tokens.clone(), Diagnostics::with_limit(DIAGNOSTIC_LIMIT)),
         |(tokens, mut parse_diagnostics)| {
             parse(file, source.text(), tokens, &mut parse_diagnostics)
         },
     );
-    let (analyze_time, (semantic, semantic_errors)) = fastest(runs, || {
+    let (analyze_time, (semantic, semantic_errors)) = sample(runs, || {
         let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
         let analysis = pinguer_semantic::analyze(&tree, &mut diagnostics);
         let symbols = analysis.symbols();
@@ -405,7 +426,7 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
             diagnostics.error_count(),
         )
     });
-    let (tree_time, _) = fastest(runs, || {
+    let (tree_time, _) = sample(runs, || {
         let mut sink = Sink(0);
         pinguer_ast::render(&mut sink, &tree, source).expect("the sink accepts everything");
         sink.0
@@ -413,7 +434,7 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
     let nodes = tree.node_count;
     let heap = Heap::of(&tree);
     drop(tree);
-    let (drop_time, ()) = fastest_with(
+    let (drop_time, ()) = sample_with(
         runs,
         || {
             let mut parse_diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
@@ -421,14 +442,14 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
         },
         drop,
     );
-    let (positions, _) = fastest(runs, || {
+    let (positions, _) = sample(runs, || {
         tokens
             .iter()
             .map(|token| source.line_col(token.span.start).column)
             .sum::<u64>()
     });
     let notice = diagnostics.suppression_notice();
-    let (render, rendered_bytes) = fastest(runs, || {
+    let (render, rendered_bytes) = sample(runs, || {
         let mut bytes = 0;
         for diagnostic in diagnostics.iter().chain(notice.as_ref()) {
             bytes += human::render(&map, diagnostic).len();
@@ -436,7 +457,7 @@ fn measure(prefix: &str, unit: &str, size: usize, path: &std::path::Path) -> Mea
         }
         bytes
     });
-    let (listing, _) = fastest(runs, || {
+    let (listing, _) = sample(runs, || {
         let mut sink = std::io::BufWriter::new(std::io::sink());
         for token in &tokens {
             let start = source.line_col(token.span.start);
@@ -502,7 +523,7 @@ fn main() {
             let m = measure(prefix, unit, size, &path);
             let mut row = format!("{:>10}", m.size);
             for phase in m.phases {
-                let _ = write!(row, " {:>10.3}", milliseconds(phase));
+                let _ = write!(row, " {:>10.3}", milliseconds(phase.median));
             }
             let (bytes, allocations) = m.per_node();
             let _ = write!(
@@ -517,6 +538,14 @@ fn main() {
                 m.semantic_errors
             );
             println!("{row}");
+            for (label, bound) in [("min", false), ("max", true)] {
+                let mut row = format!("{label:>10}");
+                for phase in m.phases {
+                    let duration = if bound { phase.max } else { phase.min };
+                    let _ = write!(row, " {:>10.3}", milliseconds(duration));
+                }
+                println!("{row}");
+            }
             results.push(m);
         }
         for pair in results.windows(2) {
@@ -525,14 +554,31 @@ fn main() {
             }
             let mut row = format!("{:>10}", format!("x2 @{}", pair[0].size));
             for (before, after) in pair[0].phases.iter().zip(&pair[1].phases) {
-                let ratio = after.as_secs_f64() / before.as_secs_f64().max(1e-9);
+                let ratio = after.median.as_secs_f64() / before.median.as_secs_f64().max(1e-9);
                 let _ = write!(row, " {ratio:>10.2}");
             }
             println!("{row}");
         }
     }
+    println!("\nunmatched closing delimiters (lexer only)");
+    println!("bytes median_ms min_ms max_ms");
+    for size in SIZES {
+        let text = "(".repeat(size / 2) + &"}".repeat(size - size / 2);
+        let mut map = SourceMap::new();
+        let file = map.add("unmatched.pgr", &text).expect("the input fits");
+        let (timing, _) = sample(5, || {
+            let mut diagnostics = Diagnostics::with_limit(DIAGNOSTIC_LIMIT);
+            tokenize(file, &text, &mut diagnostics)
+        });
+        println!(
+            "{size} {:.3} {:.3} {:.3}",
+            milliseconds(timing.median),
+            milliseconds(timing.min),
+            milliseconds(timing.max),
+        );
+    }
     let _ = std::fs::remove_file(&path);
-    println!("\ntimes in milliseconds, fastest of 5 runs (3 above 1 MB)");
+    println!("\ntimes in milliseconds, median/min/max of 5 runs (3 above 1 MB)");
     println!("B/node, allocs/n: heap bytes and allocations of the syntax tree per node");
     println!("errors: lexical errors; sem errors: semantic errors, analysing the tree as it is");
     println!("sem B/n: bytes of the analysis per node: side tables, symbols and their heap");
