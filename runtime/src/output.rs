@@ -198,4 +198,41 @@ mod tests {
         let error = buffer.flush(&mut failing).map_err(|error| error.kind());
         assert_eq!(error, Err(io::ErrorKind::StorageFull));
     }
+
+    #[test]
+    fn interrupted_and_partial_writes_preserve_every_byte() {
+        struct Partial {
+            bytes: Vec<u8>,
+            calls: usize,
+        }
+
+        impl Write for Partial {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.calls += 1;
+                if self.calls % 5 == 1 {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let count = bytes.len().min(17);
+                self.bytes.extend_from_slice(&bytes[..count]);
+                Ok(count)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let mut sink = Partial {
+            bytes: Vec::new(),
+            calls: 0,
+        };
+        let mut buffer = Buffer::new();
+        let large = vec![b'x'; Buffer::CAPACITY + 1];
+        assert!(buffer.write(b"head", &mut sink).is_ok());
+        assert!(buffer.write(&large, &mut sink).is_ok());
+        assert!(buffer.write(b"tail", &mut sink).is_ok());
+        assert!(buffer.flush(&mut sink).is_ok());
+        assert_eq!(sink.bytes, [b"head".as_slice(), &large, b"tail"].concat());
+        assert!(buffer.pending().is_empty());
+    }
 }
