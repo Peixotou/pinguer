@@ -89,7 +89,18 @@ jobs:
         run: cargo build --workspace --all-targets --locked
       - name: Test
         run: cargo test --workspace --locked
+      - name: Build and run the official examples
+        run: |
+          output="$RUNNER_TEMP/pinguer-official-examples"
+          mkdir -p "$output"
+          target/debug/pinguer build examples/hello.pgr -o "$output/hello"
+          target/debug/pinguer build examples/fibonacci.pgr -o "$output/fibonacci"
+          timeout 30s "$output/hello"
+          timeout 30s "$output/fibonacci"
+          stat -c '%n: %s bytes' "$output/hello" "$output/fibonacci"
       - name: Release build
-        run: cargo build --workspace --release --locked
+        run: |
+          cargo build --workspace --release --locked
+          stat -c '%n: %s bytes' target/release/pinguer target/release/libpinguer_runtime.a
       - name: Frontend scalability measurements
         run: cargo bench -p pinguer_cli --bench scalability --locked

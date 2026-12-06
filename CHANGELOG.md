@@ -25,6 +25,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The unit literal `()`, including constant expressions, bindings,
+  arguments, returns and identity conversions (ADR-0040).
+- `pinguer build --debug` and `pinguer run --debug` select unoptimized
+  code; the default remains `-O2` (ADR-0041).
+- One normative compile-time trap policy for constant initializers and
+  ordinary code, preserving evaluation order and short-circuiting
+  (ADR-0042).
 - Seeded native differential tests against an independent integer oracle at
   `-O0`, `-O2` and `-O3`, including conversion boundaries and trap guards.
 - CI coverage for the minimum supported LLVM clang 16 on Linux x86-64.
