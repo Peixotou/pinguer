@@ -318,7 +318,7 @@ mod ty {
 }
 
 /// `PrimaryExpr = INT_LITERAL | FLOAT_LITERAL | STRING_LITERAL | CHAR_LITERAL
-/// | "true" | "false" | IDENT | "(" , Expr , ")"`
+/// | "true" | "false" | IDENT | UnitLiteral | "(" , Expr , ")"`
 mod primary_expr {
     use super::*;
 
@@ -409,15 +409,10 @@ mod primary_expr {
             parsed.messages,
             ["expected `)` to close `(`, found end of file"]
         );
-        for (text, message) in [
-            (
-                "const X = (",
-                "expected `)` to close `(`, found end of file",
-            ),
-            ("const X = ()", "expected expression, found `)`"),
-        ] {
-            assert_eq!(parse(text).messages, [message], "{text}");
-        }
+        assert_eq!(
+            parse("const X = (").messages,
+            ["expected `)` to close `(`, found end of file"]
+        );
     }
 
     #[test]
@@ -431,6 +426,49 @@ mod primary_expr {
             let parsed = parse(&format!("const X = {text}"));
             assert_eq!(parsed.codes, [code], "{text}");
             assert!(parsed.tree.contains("    ErrorExpr #1 @1:11-"), "{text}");
+        }
+    }
+}
+
+/// `UnitLiteral = "(" , ")"`; grouping still requires an expression.
+mod unit_literal {
+    use super::primary_expr::value;
+    use super::*;
+
+    #[test]
+    fn unit_is_a_literal_with_its_own_span_and_node_id() {
+        assert_eq!(value("()"), "    Unit #1 @1:11-1:13\n");
+        assert_eq!(value("( )"), "    Unit #1 @1:11-1:14\n");
+        assert_eq!(value("(\n)"), "    Unit #1 @1:11-2:2\n");
+        assert_eq!(value("(/* comment */)"), "    Unit #1 @1:11-1:26\n");
+        assert_eq!(
+            value("(())"),
+            "    Paren #1 @1:11-1:15\n      Unit #2 @1:12-1:14\n"
+        );
+    }
+
+    #[test]
+    fn a_unit_argument_is_distinct_from_an_empty_argument_list() {
+        assert!(!value("f()").contains("Unit"));
+        let argument = value("f(())");
+        assert_eq!(argument.matches("Call").count(), 1, "{argument}");
+        assert!(
+            argument.contains("      Unit #3 @1:13-1:15\n"),
+            "{argument}"
+        );
+    }
+
+    #[test]
+    fn tuples_and_incomplete_delimiters_are_still_rejected() {
+        for (expression, code) in [
+            ("(,)", "P2004"),
+            ("((),)", "P2008"),
+            ("((), ())", "P2008"),
+            ("(", "P2004"),
+        ] {
+            let parsed = parse(&format!("const X = {expression}\nconst Y = ()"));
+            assert_eq!(parsed.codes, [code], "{expression}: {:?}", parsed.messages);
+            assert!(parsed.tree.contains(" Y\n"), "{}", parsed.tree);
         }
     }
 }

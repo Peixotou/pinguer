@@ -42,6 +42,27 @@ bb0:
 }
 
 #[test]
+fn unit_literals_constants_and_identity_casts_need_no_pir_storage() {
+    assert_pir(
+        "const UNIT = ()\nfunc identity(value: void) -> () { return value }\nfunc main() {\n    const local = UNIT as void\n    let bound = ()\n    var assigned: () = local\n    assigned = bound as ()\n    identity(())\n    return identity(assigned)\n}\n",
+        r#"program "main.pgr", main f1
+
+func f0 identity() -> () {
+bb0:
+    return
+}
+
+func f1 main() -> () {
+bb0:
+    call f0()
+    call f0()
+    return
+}
+"#,
+    );
+}
+
+#[test]
 fn repeated_uses_of_a_string_constant_share_the_lowered_text() {
     let text = "s".repeat(32 * 1024);
     let source = format!(

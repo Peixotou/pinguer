@@ -145,25 +145,26 @@ impl Parser<'_> {
         let prefixes = self.prefix_operators()?;
         let postfix_start = self.start();
         let suffixes = self.open_chain();
-        let mut expr = if self.cursor.at(TokenKind::LParen) {
-            // `"(" , Expr , ")"`, the rest of `PrimaryExpr` being in
-            // `primary`, which does not recurse.
-            self.enter()?;
-            let open = self.cursor.bump();
-            let kind = if at_block_end_or_eof(self.cursor.kind()) {
-                // Nothing can complete the expression but the `)`.
-                self.expect_closing(open, TokenKind::RParen)?;
-                ast::ExprKind::Error
+        let mut expr =
+            if self.cursor.at(TokenKind::LParen) && self.cursor.peek(1) != TokenKind::RParen {
+                // `"(" , Expr , ")"`, the rest of `PrimaryExpr` being in
+                // `primary`, which does not recurse.
+                self.enter()?;
+                let open = self.cursor.bump();
+                let kind = if at_block_end_or_eof(self.cursor.kind()) {
+                    // Nothing can complete the expression but the `)`.
+                    self.expect_closing(open, TokenKind::RParen)?;
+                    ast::ExprKind::Error
+                } else {
+                    let inner = self.binary(0)?;
+                    self.expect_closing(open, TokenKind::RParen)?;
+                    ast::ExprKind::Paren(Box::new(inner))
+                };
+                self.leave();
+                self.node(postfix_start, kind)
             } else {
-                let inner = self.binary(0)?;
-                self.expect_closing(open, TokenKind::RParen)?;
-                ast::ExprKind::Paren(Box::new(inner))
+                self.primary()?
             };
-            self.leave();
-            self.node(postfix_start, kind)
-        } else {
-            self.primary()?
-        };
         self.suffixes(postfix_start, &mut expr)?;
         self.close_chain(suffixes);
         self.apply_prefix_operators(prefixes, &mut expr);
@@ -283,7 +284,7 @@ impl Parser<'_> {
     }
 
     /// `PrimaryExpr = INT_LITERAL | FLOAT_LITERAL | STRING_LITERAL | CHAR_LITERAL
-    /// | "true" | "false" | IDENT | "(" , Expr , ")"`, except the
+    /// | "true" | "false" | IDENT | UnitLiteral | "(" , Expr , ")"`, except the
     /// parenthesized expression, which `operand` parses.
     ///
     /// A literal the lexer reported as malformed, and a token the lexer
@@ -292,6 +293,12 @@ impl Parser<'_> {
     fn primary(&mut self) -> PResult<ast::Expr> {
         let start = self.start();
         let kind = match self.cursor.kind() {
+            TokenKind::LParen if self.cursor.peek(1) == TokenKind::RParen => {
+                // `UnitLiteral = "(" , ")"` is a leaf, not a grouping level.
+                self.cursor.bump();
+                self.cursor.bump();
+                ast::ExprKind::Literal(ast::Literal::Unit)
+            }
             TokenKind::Int => {
                 let token = self.cursor.bump();
                 match literal::decode_int(&self.text[token.span.range()]) {

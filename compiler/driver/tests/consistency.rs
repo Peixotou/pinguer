@@ -31,6 +31,7 @@ fn constant(declaration: &str) -> (Option<Value>, Type, Vec<String>) {
 /// (ABI.md §5.2).
 fn printed(value: &Value, ty: Type) -> String {
     let bytes = match value {
+        Value::Unit => panic!("the unit value cannot be printed"),
         Value::Bool(b) => format::boolean(*b).to_vec(),
         Value::Int(v) if ty.is_signed() => format::signed(i64::try_from(*v).unwrap())
             .as_bytes()

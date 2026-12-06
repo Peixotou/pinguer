@@ -124,6 +124,7 @@ impl Builder<'_> {
 /// The constant of a literal of type `ty`, negated if `negative`.
 fn literal_const(literal: &ast::Literal, ty: ir::Ty, negative: bool) -> ir::Const {
     match (literal, ty) {
+        (ast::Literal::Unit, ir::Ty::Unit) => ir::Const::Unit,
         (ast::Literal::Int { value, .. }, ir::Ty::Int(int)) => {
             let value = value
                 .and_then(|value| i128::try_from(value.get()).ok())

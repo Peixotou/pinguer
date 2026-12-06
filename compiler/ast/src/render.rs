@@ -257,6 +257,7 @@ impl<W: Write> Renderer<'_, W> {
         literal: &Literal,
     ) -> fmt::Result {
         match literal {
+            Literal::Unit => self.line(depth, "Unit", id, span, &""),
             Literal::Int { value, base } => {
                 let base = match base {
                     Base::Binary => "binary",

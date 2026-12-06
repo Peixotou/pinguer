@@ -160,7 +160,12 @@ PrimaryExpr     = INT_LITERAL
                 | "true"
                 | "false"
                 | IDENT
+                | UnitLiteral
                 | "(" , Expr , ")" ;
+
+(* The unit value is a literal. Whitespace and comments between the tokens
+   are ignored as usual, including line breaks inside the parentheses. *)
+UnitLiteral     = "(" , ")" ;
 
 (* Future productions (non-normative). These sketches record the syntax
    currently proposed in the specification documents. They are not part of

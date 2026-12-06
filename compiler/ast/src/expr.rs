@@ -217,6 +217,8 @@ impl BinaryOp {
 /// A literal, decoded from its token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Literal {
+    /// The unit value, written `()`.
+    Unit,
     /// An integer literal. Its type, and whether the value fits it, are
     /// decided by the type checker.
     Int {

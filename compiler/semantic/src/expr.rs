@@ -97,7 +97,10 @@ impl<'a> Analyzer<'a> {
                     );
                 }
             }
-            ast::Literal::String(_) | ast::Literal::Char(_) | ast::Literal::Bool(_) => {}
+            ast::Literal::Unit
+            | ast::Literal::String(_)
+            | ast::Literal::Char(_)
+            | ast::Literal::Bool(_) => {}
         }
         ty
     }
@@ -414,6 +417,7 @@ fn float_is_infinite(digits: &str, ty: Type) -> bool {
 /// have, and otherwise its default type (TYPE_SYSTEM.md §5.1).
 fn literal_type(literal: &ast::Literal, expected: Option<Type>) -> Type {
     match literal {
+        ast::Literal::Unit => Type::Unit,
         ast::Literal::Int { .. } => expected.filter(|ty| ty.is_integer()).unwrap_or(Type::I64),
         ast::Literal::Float(_) => expected.filter(|ty| ty.is_float()).unwrap_or(Type::F64),
         ast::Literal::String(_) => Type::String,

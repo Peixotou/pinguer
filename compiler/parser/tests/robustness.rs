@@ -379,7 +379,8 @@ impl Generator {
         match choice {
             0 => self.name(),
             1 => ["0", "42", "0xFF", "1_000", "0b101"][self.rng.below(5)].to_owned(),
-            2 => ["1.5", "2.0e3", "\"text\"", "'c'", "true", "false"][self.rng.below(6)].to_owned(),
+            2 => ["1.5", "2.0e3", "\"text\"", "'c'", "true", "false", "()"][self.rng.below(7)]
+                .to_owned(),
             3 => format!("io.{}", self.name()),
             4 => format!("({})", self.expr(depth - 1)),
             5 => format!(

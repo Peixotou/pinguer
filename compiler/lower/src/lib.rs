@@ -131,6 +131,7 @@ pub(crate) fn ty(ty: Type) -> ir::Ty {
 /// The PIR constant of a value of type `ty` computed at compile time.
 pub(crate) fn constant(value: &Value, ty: ir::Ty) -> ir::Const {
     match (value, ty) {
+        (Value::Unit, ir::Ty::Unit) => ir::Const::Unit,
         (Value::Bool(value), _) => ir::Const::Bool(*value),
         (Value::Int(value), ir::Ty::Int(int)) => ir::Const::Int(*value, int),
         (Value::F32(value), _) => ir::Const::F32(value.to_bits()),
@@ -138,5 +139,6 @@ pub(crate) fn constant(value: &Value, ty: ir::Ty) -> ir::Const {
         (Value::Char(value), _) => ir::Const::Char(*value),
         (Value::String(value), _) => ir::Const::Str(value.clone()),
         (Value::Int(_), _) => panic!("an integer constant of type `{ty}`"),
+        (Value::Unit, _) => panic!("a unit constant of type `{ty}`"),
     }
 }

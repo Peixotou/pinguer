@@ -100,6 +100,21 @@ fn every_construct_is_rejected_past_the_limit() {
 }
 
 #[test]
+fn a_unit_literal_does_not_add_a_grouping_level() {
+    on_small_stack(|| {
+        let limit = MAX_NESTING as usize;
+        let text = format!("const X = {}(){}", "(".repeat(limit), ")".repeat(limit));
+        assert!(parse_render_drop(&text).is_empty());
+        let text = format!(
+            "const X = {}(){}",
+            "(".repeat(limit + 1),
+            ")".repeat(limit + 1)
+        );
+        assert_eq!(parse_render_drop(&text), ["P2019"]);
+    });
+}
+
+#[test]
 fn later_suffixes_count_the_levels_they_add_above_earlier_arguments() {
     // The first call's argument is 1 + 254 levels deep; each later call
     // encloses the first one and adds a level above the argument.

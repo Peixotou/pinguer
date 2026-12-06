@@ -46,6 +46,7 @@ supersedes an earlier one.
 | [0037](0037-compiler-driver.md) | Compiler driver | Accepted |
 | [0038](0038-pir.md) | PIR | Accepted |
 | [0039](0039-code-generation.md) | Code generation | Accepted |
+| [0040](0040-unit-literal.md) | Unit literal | Accepted |
 
 ## Template
 

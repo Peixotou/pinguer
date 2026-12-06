@@ -37,6 +37,8 @@ enum Pending<'e> {
 /// The value of a constant expression.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
+    /// The unit value, written `()`.
+    Unit,
     /// A `bool`.
     Bool(bool),
     /// An integer, within the range of the type of its expression.
@@ -546,6 +548,7 @@ impl Analyzer<'_> {
 /// literal out of range has been reported and has no value.
 fn literal_value(literal: &ast::Literal, ty: Type, negative: bool) -> Option<Value> {
     Some(match literal {
+        ast::Literal::Unit => Value::Unit,
         ast::Literal::Int { value, .. } => {
             let value = i128::try_from(value.as_ref()?.get()).ok()?;
             let value = if negative { -value } else { value };

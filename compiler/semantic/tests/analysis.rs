@@ -175,6 +175,83 @@ impl Checked {
     }
 }
 
+mod unit_literals {
+    use super::*;
+    use pinguer_semantic::{Type, Value};
+
+    #[test]
+    fn unit_constants_bindings_arguments_and_returns_have_the_unit_type() {
+        let checked = check_program(
+            "const FORWARD: void = LATER\nconst LATER = ()\nconst IDENTITY = FORWARD as () as void\nfunc take(a: void, b: ()) -> void { return a }\nfunc main() {\n    const LOCAL = IDENTITY\n    let inferred = ()\n    var assigned: void = (())\n    assigned = LOCAL\n    take(assigned, ())\n    return ()\n}",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        for name in [
+            "FORWARD", "LATER", "IDENTITY", "take", "a", "b", "LOCAL", "inferred", "assigned",
+        ] {
+            assert_eq!(checked.type_of_symbol(name), Type::Unit, "{name}");
+        }
+        let constants: Vec<_> = checked
+            .analysis
+            .symbols()
+            .iter()
+            .filter(|symbol| symbol.kind == SymbolKind::Const)
+            .map(|symbol| (&*symbol.name, symbol.value.clone()))
+            .collect();
+        assert_eq!(
+            constants,
+            [
+                ("FORWARD", Some(Value::Unit)),
+                ("LATER", Some(Value::Unit)),
+                ("IDENTITY", Some(Value::Unit)),
+                ("LOCAL", Some(Value::Unit))
+            ]
+        );
+    }
+
+    #[test]
+    fn unit_has_no_printing_comparison_or_nonidentity_conversion() {
+        for (text, code) in [
+            ("const X: i64 = ()", "P4001"),
+            ("const X = () as i64", "P4007"),
+            ("const X = 1 as void", "P4007"),
+            ("const X = () == ()", "P4005"),
+            ("const X = () != ()", "P4005"),
+            ("const X = () < ()", "P4005"),
+            ("const X = -()", "P4006"),
+            ("import std.io\nfunc main() { io.println(()) }", "P4010"),
+            ("func main() { () }", "P4011"),
+            ("func main() { ()() }", "P4008"),
+        ] {
+            let checked = check(text);
+            assert_eq!(checked.codes, [code], "{text}: {:?}", checked.messages);
+            for symbol in checked
+                .analysis
+                .symbols()
+                .iter()
+                .filter(|symbol| symbol.kind == SymbolKind::Const)
+            {
+                assert!(symbol.value.is_none(), "{text}: {:?}", symbol.value);
+            }
+        }
+    }
+
+    #[test]
+    fn unit_literals_preserve_constant_cycles_and_later_trap_diagnostics() {
+        assert_eq!(
+            check("const A: void = B\nconst B: void = A").codes,
+            ["P4018"]
+        );
+        assert_eq!(
+            check("func main() {\nlet unit = ()\nlet bad = 1 / 0\n}").codes,
+            ["P4021"]
+        );
+        assert_eq!(
+            check("func make() -> void { return () }\nconst X = make()").codes,
+            ["P4019"]
+        );
+    }
+}
+
 mod inference {
     use super::*;
     use pinguer_semantic::Type;
