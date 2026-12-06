@@ -75,7 +75,7 @@ Phase 04 is carried out in two parts, and is done when both are.
 * **Done when:** compile-and-run tests (stdout, stderr, exit status, every
   trap) pass on Windows, Linux and macOS.
 
-### Independent compiler audit — before Phase 05 (in progress)
+### Independent compiler audit — before Phase 05 (complete with recorded limits)
 
 * Review the existing frontend, semantic analysis, PIR, backend, runtime,
   driver and their contracts independently of their implementation.
@@ -87,6 +87,13 @@ Phase 04 is carried out in two parts, and is done when both are.
 * Record measured resource behavior, portability limits and remaining
   verification gaps. This audit does not complete Phase 05, its fuzzing
   budget, or the v0.1.0 release criteria.
+
+Production code and its contracts have been reviewed; corrections and the
+approved specification changes have regression coverage and passed CI on
+Linux x86-64, Windows x86-64 and macOS ARM64, including a separate clang 16
+run on Linux. This is not full release approval: the Phase 01.5 scalability
+criterion, Apple clang 15 coverage and the AArch64 large-frame probe gap
+remain explicit follow-up work.
 
 ### Phase 05 — v0.1 hardening and release (not started)
 

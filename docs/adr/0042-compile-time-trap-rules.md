@@ -69,5 +69,10 @@ the implementation decision and the conflict that existed at that time.
   it; this decision does not justify changing their expected results.
 * Constant evaluation and generated programs continue to use the same
   checked arithmetic, conversion bounds and trap categories.
+* The evaluator's `i128` intermediates use checked multiplication. Unlike
+  the historical rationale in ADR-0033, not every product of two v0.1
+  integer values fits `i128`: `u64::MAX * u64::MAX` does not. Such a result
+  also exceeds its v0.1 destination type and is reported as overflow;
+  intermediate representability is not assumed.
 * This decision does not add a never type, execute functions at compile
   time, change the control-flow rules, or complete the release criteria.
