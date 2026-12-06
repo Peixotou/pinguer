@@ -194,3 +194,23 @@ fn deeply_nested_delimiters() {
     let input = "(".repeat(10_000) + "\n" + &")".repeat(10_000);
     check_invariants(&input, 0);
 }
+
+#[test]
+fn many_unmatched_closers_leave_deeply_nested_openers_intact() {
+    let count = 100_000;
+    let input = "(".repeat(count) + &"}".repeat(count) + "\na\n" + &")".repeat(count) + "\nb";
+    let mut map = SourceMap::new();
+    let file = map.add("unmatched.pgr", &input).unwrap();
+    let mut diagnostics = Diagnostics::new();
+    let tokens = tokenize(file, &input, &mut diagnostics);
+    assert!(diagnostics.is_empty());
+    // The unmatched `}` tokens do not close any `(`: both earlier line
+    // breaks remain insignificant. Only the line after the last `)` ends.
+    let newlines: Vec<_> = tokens
+        .iter()
+        .filter(|token| token.kind == TokenKind::Newline)
+        .map(|token| token.span.start as usize)
+        .collect();
+    assert_eq!(newlines, [input.len() - 2]);
+    assert_eq!(tokens.len(), 3 * count + 4);
+}

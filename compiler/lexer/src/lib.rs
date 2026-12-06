@@ -89,6 +89,7 @@ pub fn tokenize(file: FileId, text: &str, diagnostics: &mut Diagnostics) -> Vec<
         capacity: diagnostics.remaining_capacity().unwrap_or(usize::MAX),
         discarded: 0,
         delimiters: Vec::new(),
+        open_delimiters: [0; 3],
         pending_newline: None,
     };
     lexer.check_text_flow();
@@ -185,6 +186,9 @@ struct Lexer<'a> {
     /// Currently open delimiters. Used only to decide whether line breaks are
     /// significant; mismatched delimiters are reported by the parser.
     delimiters: Vec<Delimiter>,
+    /// Number of open delimiters of each kind, so a closer without a
+    /// matching opener never scans the stack.
+    open_delimiters: [usize; 3],
     /// Span of the first line break seen since the last token, if that line
     /// break was significant.
     pending_newline: Option<Span>,
@@ -291,19 +295,34 @@ impl Lexer<'_> {
     }
 
     fn track_delimiter(&mut self, kind: TokenKind) {
-        let closing = match kind {
-            TokenKind::LParen => return self.delimiters.push(Delimiter::Paren),
-            TokenKind::LBracket => return self.delimiters.push(Delimiter::Bracket),
-            TokenKind::LBrace => return self.delimiters.push(Delimiter::Brace),
-            TokenKind::RParen => Delimiter::Paren,
-            TokenKind::RBracket => Delimiter::Bracket,
-            TokenKind::RBrace => Delimiter::Brace,
+        let (delimiter, opening) = match kind {
+            TokenKind::LParen => (Delimiter::Paren, true),
+            TokenKind::LBracket => (Delimiter::Bracket, true),
+            TokenKind::LBrace => (Delimiter::Brace, true),
+            TokenKind::RParen => (Delimiter::Paren, false),
+            TokenKind::RBracket => (Delimiter::Bracket, false),
+            TokenKind::RBrace => (Delimiter::Brace, false),
             _ => return,
         };
+        if opening {
+            self.delimiters.push(delimiter);
+            self.open_delimiters[delimiter as usize] += 1;
+            return;
+        }
+        if self.open_delimiters[delimiter as usize] == 0 {
+            return;
+        }
         // Close the innermost matching delimiter, discarding unclosed ones
         // nested inside it. A closer without any matching opener is ignored.
-        if let Some(index) = self.delimiters.iter().rposition(|&open| open == closing) {
-            self.delimiters.truncate(index);
+        // A successful search visits only entries that are then removed,
+        // so all delimiter searches together take linear time.
+        let index = self
+            .delimiters
+            .iter()
+            .rposition(|&open| open == delimiter)
+            .expect("the open count records a matching delimiter");
+        for removed in self.delimiters.drain(index..) {
+            self.open_delimiters[removed as usize] -= 1;
         }
     }
 

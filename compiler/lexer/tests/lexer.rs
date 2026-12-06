@@ -303,6 +303,45 @@ fn closing_brace_closes_unclosed_parenthesis_inside_it() {
 }
 
 #[test]
+fn delimiter_recovery_preserves_the_innermost_matching_opener() {
+    const DELIMITERS: [(T, &str); 6] = [
+        (T::LParen, "("),
+        (T::LBracket, "["),
+        (T::LBrace, "{"),
+        (T::RParen, ")"),
+        (T::RBracket, "]"),
+        (T::RBrace, "}"),
+    ];
+    // Compare with the direct definition of tolerant delimiter tracking,
+    // including unmatched closers and openers discarded by a mismatch.
+    for seed in 1..=100u64 {
+        let mut state = seed;
+        let mut source = String::new();
+        let mut expected = Vec::new();
+        let mut open = Vec::new();
+        for _ in 0..120 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let index = (state % 6) as usize;
+            let (kind, spelling) = DELIMITERS[index];
+            source.push_str(spelling);
+            source.push('\n');
+            expected.push(kind);
+            if index < 3 {
+                open.push(index);
+            } else if let Some(at) = open.iter().rposition(|&entry| entry == index - 3) {
+                open.truncate(at);
+            }
+            if open.last().is_none_or(|&entry| entry == 2) {
+                expected.push(T::Newline);
+            }
+        }
+        assert_eq!(kinds(&source), expected, "seed {seed}");
+    }
+}
+
+#[test]
 fn comments_between_line_breaks_collapse() {
     assert_eq!(
         kinds("a // first\n// second\n\n/* third */\nb"),
