@@ -1,5 +1,7 @@
 //! Constant evaluation (ADR-0033).
 
+use std::sync::Arc;
+
 use pinguer_ast as ast;
 use pinguer_diagnostics::{Diagnostic, codes};
 use pinguer_source::Span;
@@ -45,8 +47,9 @@ pub enum Value {
     F64(f64),
     /// A `char`.
     Char(char),
-    /// A `string`.
-    String(Box<str>),
+    /// A `string`. References to the same constant share its immutable text
+    /// so that aliases do not copy the literal's bytes.
+    String(Arc<str>),
 }
 
 impl Analyzer<'_> {
@@ -557,7 +560,7 @@ fn literal_value(literal: &ast::Literal, ty: Type, negative: bool) -> Option<Val
             Type::F32 => Value::F32(digits.parse().ok().filter(|v: &f32| v.is_finite())?),
             _ => Value::F64(digits.parse().ok().filter(|v: &f64| v.is_finite())?),
         },
-        ast::Literal::String(text) => Value::String(text.clone()),
+        ast::Literal::String(text) => Value::String(Arc::from(&**text)),
         ast::Literal::Char(c) => Value::Char(*c),
         ast::Literal::Bool(b) => Value::Bool(*b),
     })

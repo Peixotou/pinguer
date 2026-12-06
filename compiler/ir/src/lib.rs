@@ -4,6 +4,7 @@
 //! code generators and interpreters need no part of the front end.
 
 use std::fmt;
+use std::sync::Arc;
 
 mod text;
 mod validate;
@@ -169,8 +170,8 @@ pub enum Const {
     F64(u64),
     /// A `char`.
     Char(char),
-    /// A string.
-    Str(Box<str>),
+    /// A string. Cloning a constant shares its immutable bytes.
+    Str(Arc<str>),
     /// The value of `()`.
     Unit,
 }
@@ -497,6 +498,19 @@ mod tests {
         assert_eq!(Const::Unit.ty(), Ty::Unit);
         assert_eq!(Ty::Int(IntTy::I64).to_string(), "i64");
         assert_eq!(Ty::Unit.to_string(), "()");
+    }
+
+    #[test]
+    fn cloning_string_constants_shares_their_immutable_bytes() {
+        let original = Const::Str("a\0long string".repeat(4096).into());
+        let copy = original.clone();
+        let (Const::Str(original), Const::Str(copy)) = (original, copy) else {
+            panic!("a string constant remains a string");
+        };
+        assert!(Arc::ptr_eq(&original, &copy));
+        assert_eq!(&*original, &*copy);
+        let empty = Const::Str("".into());
+        assert_eq!(empty.clone(), empty);
     }
 
     #[test]

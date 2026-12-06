@@ -10,6 +10,7 @@ mod ops;
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
+use std::sync::Arc;
 
 use pinguer_ir as ir;
 
@@ -104,8 +105,8 @@ fn stack_probes(triple: &str) -> bool {
 #[derive(Default)]
 pub(crate) struct Module {
     /// The distinct string constants, each a global `@.str.<index>`.
-    strings: Vec<Box<str>>,
-    indices: HashMap<Box<str>, usize>,
+    strings: Vec<Arc<str>>,
+    indices: HashMap<Arc<str>, usize>,
     /// Declarations needed beyond the runtime interface: intrinsics, and
     /// what string equality uses.
     pub(crate) declarations: BTreeSet<String>,
@@ -120,8 +121,9 @@ impl Module {
             return index;
         }
         let index = self.strings.len();
-        self.strings.push(value.into());
-        self.indices.insert(value.into(), index);
+        let value: Arc<str> = value.into();
+        self.strings.push(Arc::clone(&value));
+        self.indices.insert(value, index);
         index
     }
 }
@@ -187,5 +189,16 @@ mod tests {
         assert_eq!(module.string("a"), 0);
         assert_eq!(module.string("b"), 1);
         assert_eq!(module.string("a"), 0);
+    }
+
+    #[test]
+    fn string_globals_and_their_lookup_keys_share_storage() {
+        let mut module = Module::default();
+        let text = "a\0string".repeat(4096);
+        let index = module.string(&text);
+        let key = module.indices.keys().next().unwrap();
+        assert!(Arc::ptr_eq(&module.strings[index], key));
+        assert_eq!(module.string(&text), index);
+        assert_eq!(module.strings.len(), 1);
     }
 }

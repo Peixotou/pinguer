@@ -2081,6 +2081,46 @@ mod evaluation {
     }
 
     #[test]
+    fn string_constant_aliases_share_storage() {
+        let text = "a\0é🐧".repeat(1024);
+        let escaped = text.replace('\0', "\\0");
+        let mut program =
+            format!("const S = \"{escaped}\"\nconst FORWARD = ALIAS\nconst ALIAS = S as string\n");
+        for index in 0..256 {
+            program.push_str(&format!("const A{index} = S\n"));
+        }
+        program.push_str("func main() {\n    const LOCAL = FORWARD\n}\n");
+        let checked = check(&program);
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        let Some(Value::String(original)) = checked.value("S") else {
+            panic!("a string constant");
+        };
+        assert_eq!(&*original, text);
+        for symbol in checked.analysis.symbols() {
+            if let Some(Value::String(alias)) = &symbol.value {
+                assert_eq!(&**alias, text, "{}", symbol.name);
+                assert_eq!(alias.as_ptr(), original.as_ptr(), "{}", symbol.name);
+            }
+        }
+    }
+
+    #[test]
+    fn string_constant_equality_compares_utf8_bytes() {
+        let checked = check(
+            "const S = \"a\\0é🐧\"\nconst ALIAS = S\nconst EQUAL = ALIAS == \"a\\0é🐧\"\nconst DIFFERENT = ALIAS != \"a\\0é\"\nconst EMPTY = \"\" == \"\"\nconst NORMALIZED = \"é\" == \"e\\u{301}\"",
+        );
+        assert!(checked.codes.is_empty(), "{:?}", checked.messages);
+        for (name, expected) in [
+            ("EQUAL", true),
+            ("DIFFERENT", true),
+            ("EMPTY", true),
+            ("NORMALIZED", false),
+        ] {
+            assert_eq!(checked.value(name), Some(Value::Bool(expected)), "{name}");
+        }
+    }
+
+    #[test]
     fn values_flow_between_constants_in_any_order() {
         let checked = check("const A = B + 1\nconst B = C * 2\nconst C: u16 = 20");
         assert_eq!(checked.value("A"), Some(Value::Int(41)));

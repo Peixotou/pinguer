@@ -42,6 +42,35 @@ bb0:
 }
 
 #[test]
+fn repeated_uses_of_a_string_constant_share_the_lowered_text() {
+    let text = "s".repeat(32 * 1024);
+    let source = format!(
+        "import std.io\nconst S = \"{text}\"\nfunc main() {{\n{}}}\n",
+        "io.println(S)\n".repeat(256)
+    );
+    let program = lower(&source);
+    let strings: Vec<_> = program
+        .functions
+        .iter()
+        .flat_map(|function| &function.blocks)
+        .flat_map(|block| &block.insts)
+        .filter_map(|inst| match inst {
+            pinguer_ir::Inst::Print(pinguer_ir::Operand::Const(pinguer_ir::Const::Str(text))) => {
+                Some(text)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(strings.len(), 256);
+    assert_eq!(&**strings[0], text);
+    assert!(
+        strings
+            .iter()
+            .all(|alias| std::sync::Arc::ptr_eq(strings[0], alias))
+    );
+}
+
+#[test]
 fn calls_pass_arguments_and_bindings_get_locals() {
     let text = "import std.io
 

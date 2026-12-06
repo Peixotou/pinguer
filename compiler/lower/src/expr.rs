@@ -140,7 +140,7 @@ fn literal_const(literal: &ast::Literal, ty: ir::Ty, negative: bool) -> ir::Cons
             let value: f64 = digits.parse().expect("a float literal parses");
             ir::Const::F64((if negative { -value } else { value }).to_bits())
         }
-        (ast::Literal::String(text), _) => ir::Const::Str(text.clone()),
+        (ast::Literal::String(text), _) => ir::Const::Str(text.as_ref().into()),
         (ast::Literal::Char(c), _) => ir::Const::Char(*c),
         (ast::Literal::Bool(b), _) => ir::Const::Bool(*b),
         _ => panic!("a literal of type `{ty}`"),
