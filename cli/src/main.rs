@@ -809,6 +809,21 @@ fn load_error(path: &Path, error: &SourceError) -> Diagnostic {
 mod tests {
     use super::*;
 
+    #[test]
+    fn oversized_sources_are_reported_with_p0003() {
+        for size in [None, Some(u64::from(u32::MAX) + 1)] {
+            let diagnostic = load_error(Path::new("large.pgr"), &SourceError::TooLarge { size });
+            assert_eq!(diagnostic.code, Some(codes::FILE_TOO_LARGE));
+            assert!(
+                diagnostic
+                    .message
+                    .starts_with("cannot load `large.pgr`: file ")
+            );
+            let rendered = json::render(&SourceMap::new(), &diagnostic);
+            assert!(rendered.contains("\"code\":\"P0003\""), "{rendered}");
+        }
+    }
+
     /// The continuous integration platforms are all targets, so the
     /// diagnostic of a platform that is not one is checked here.
     #[test]
